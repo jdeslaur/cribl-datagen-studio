@@ -1,0 +1,29 @@
+{
+  "name": "cribl-datagen-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cribl App \u2014 reverse-engineer source logs from parser definitions and generate datagen sample files",
+  "type": "module",
+  "scripts": {
+    "corpus": "python3 -I tools/export_corpus.py public/corpus",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "package": "node scripts/package-app.mjs"
+  },
+  "dependencies": {
+    "@eslint-community/regexpp": "^4.12.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.10",
+    "vitest": "^4.1.11"
+  }
+}

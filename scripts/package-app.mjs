@@ -1,0 +1,62 @@
+/**
+ * Build the SPA and emit the pack tarball.
+ *
+ *   <name>-<version>.tgz
+ *   ├── package.json   minimal metadata
+ *   ├── static/        contents of dist/ — the built SPA
+ *   └── default/       contents of config/ — proxies.yml and friends
+ *
+ * The platform reads default/proxies.yml at install time and serves the SPA
+ * from static/.
+ */
+import { execFileSync } from 'node:child_process'
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+
+const dist = join(root, 'dist')
+if (!existsSync(dist)) {
+  console.error('dist/ missing — run `npm run build` first.')
+  process.exit(1)
+}
+
+const corpus = join(dist, 'corpus', 'index.json')
+if (!existsSync(corpus)) {
+  console.error(
+    'dist/corpus/index.json missing — run `npm run corpus` before building, or the\n' +
+      'packaged app will have no parser definitions to browse.',
+  )
+  process.exit(1)
+}
+
+const stage = mkdtempSync(join(tmpdir(), 'pack-'))
+try {
+  mkdirSync(join(stage, 'static'), { recursive: true })
+  mkdirSync(join(stage, 'default'), { recursive: true })
+
+  cpSync(dist, join(stage, 'static'), { recursive: true })
+  cpSync(join(root, 'config'), join(stage, 'default'), { recursive: true })
+
+  writeFileSync(
+    join(stage, 'package.json'),
+    JSON.stringify(
+      { name: pkg.name, version: pkg.version, description: pkg.description },
+      null,
+      2,
+    ) + '\n',
+  )
+
+  const out = join(root, `${pkg.name}-${pkg.version}.tgz`)
+  // -C so the archive contains package.json/static/default at the top level
+  // rather than a wrapping directory.
+  execFileSync('tar', ['-czf', out, '-C', stage, 'package.json', 'static', 'default'], {
+    stdio: 'inherit',
+  })
+  const kb = readFileSync(out).byteLength / 1024
+  console.log(`packed ${out}  (${(kb / 1024).toFixed(1)} MB)`)
+} finally {
+  rmSync(stage, { recursive: true, force: true })
+}

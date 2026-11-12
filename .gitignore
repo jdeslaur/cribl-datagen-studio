@@ -1,0 +1,26 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tgz
+.vite/
+
+# Generated: the SPA's corpus payload.
+# Rebuild with `CORPUS_DIR=<path-to-DataSources> npm run corpus`.
+public/corpus/
+
+# Generated: bulk per-vendor datagen output (~24 MB).
+# Rebuild with `python3 -I tools/emit_datagen.py --corpus <dir> --out datagen`.
+datagen/
+
+# Third-party parser-definition corpus, cloned read-only. ~68 MB and carries
+# its own .git, which would otherwise become a broken gitlink. Not vendored:
+# point CORPUS_DIR at a checkout instead (see README, "Bootstrapping a clone").
+vendor-data/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Local
+.DS_Store
+*.local

@@ -1,0 +1,18 @@
+# Reverse-proxy targets provisioned for this pack at install time.
+#
+# This app needs none: reconstruction and generation run entirely client-side,
+# and the corpus ships as static assets under static/corpus/. No upstream API
+# is called, so no credentials ever reach the browser.
+#
+# To add one later, declare it here and route requests through
+#   ${CRIBL_API_URL}/p/datagen-studio/proxy/<proxy-name>/...
+# sending only the Cribl bearer token from the browser; the proxy layer injects
+# the upstream credentials server-side.
+#
+# example:
+#   threat-intel:
+#     baseUrl: https://api.example.com
+#     headers:
+#       - name: Authorization
+#         value: 'Bearer <token>'
+{}
