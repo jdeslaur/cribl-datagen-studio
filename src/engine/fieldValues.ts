@@ -16,8 +16,17 @@ const BASE_TIME = Date.UTC(2026, 9, 27, 14, 32, 10)
 const pad = (n: number, w = 2) => String(n).padStart(w, '0')
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export function timestamps(variant = 0): string[] {
-  const t = new Date(BASE_TIME - (variant * 137 + variant * variant * 11) * 1000)
+/**
+ * Renderings of one instant in every format seen in the corpus.
+ *
+ * `atMs` anchors the instant explicitly, which is what scenario events need:
+ * they are injected while the baseline datagen is already running, so they
+ * must carry times near the moment of firing rather than a fixed base. With
+ * no anchor the instant walks backward from the base as `variant` increases,
+ * which is what keeps standalone samples distinct from one another.
+ */
+export function timestamps(variant = 0, atMs?: number): string[] {
+  const t = new Date(atMs ?? BASE_TIME - (variant * 137 + variant * variant * 11) * 1000)
   const Y = t.getUTCFullYear()
   const M = pad(t.getUTCMonth() + 1)
   const D = pad(t.getUTCDate())
@@ -227,16 +236,16 @@ function rotate<T>(values: readonly T[], by: number): T[] {
   return [...values.slice(k), ...values.slice(0, k)]
 }
 
-export function candidates(fieldName: string, variant = 0): string[] {
+export function candidates(fieldName: string, variant = 0, atMs?: number): string[] {
   const n = fieldName.toLowerCase()
   // Exact entries first: `time_taken` and `duration` contain "time" but hold
   // elapsed milliseconds, not an instant.
   const exact = VALUES[fieldName]
   if (exact) {
-    if (exact.length === 1 && exact[0] === TIME) return [...timestamps(variant), ...GENERIC]
+    if (exact.length === 1 && exact[0] === TIME) return [...timestamps(variant, atMs), ...GENERIC]
     return [...rotate(exact, variant), ...GENERIC]
   }
-  if (TIME_NAMES.some((t) => n.includes(t))) return [...timestamps(variant), ...GENERIC]
+  if (TIME_NAMES.some((t) => n.includes(t))) return [...timestamps(variant, atMs), ...GENERIC]
   for (const [key, vals] of SUFFIX_RULES) {
     if (n.includes(key)) return [...rotate(vals, variant), ...GENERIC]
   }

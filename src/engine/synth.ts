@@ -24,6 +24,7 @@ import type {
   Quantifier,
 } from '@eslint-community/regexpp/ast'
 import { candidates } from './fieldValues'
+import { preferredValue, recordOutcome, type EntityContext } from './entities'
 import { compileProbe, normalize, stripNames } from './regexDialect'
 
 export const FILL_TOKEN = 'FILLME'
@@ -53,6 +54,11 @@ export interface SynthOptions {
    * other patterns that only match when it is non-empty.
    */
   fillOptional?: boolean
+  /**
+   * Pinned entities and scenario clock. Absent for standalone samples, which
+   * are deliberately independent of one another.
+   */
+  entities?: EntityContext
 }
 
 const parser = new RegExpParser()
@@ -129,12 +135,18 @@ function escapeLiteral(value: string): string {
 export function substituteSemantics(
   pat: string,
   variant: number,
+  entities?: EntityContext,
 ): { pattern: string; chosen: Record<string, string> } {
   const chosen: Record<string, string> = {}
-  return { pattern: substitute(pat, chosen, variant), chosen }
+  return { pattern: substitute(pat, chosen, variant, entities), chosen }
 }
 
-function substitute(pat: string, chosen: Record<string, string>, variant: number): string {
+function substitute(
+  pat: string,
+  chosen: Record<string, string>,
+  variant: number,
+  entities?: EntityContext,
+): string {
   const groups = findGroups(pat)
   if (!groups.length) return pat
   // Outermost groups only: they do not overlap, so replacing them
@@ -150,13 +162,25 @@ function substitute(pat: string, chosen: Record<string, string>, variant: number
     const probe = compileProbe(g.inner)
     let value: string | null = null
     if (probe) {
-      for (const cand of candidates(g.name, variant)) {
-        if (probe.test(cand)) { value = cand; break }
+      // A pinned entity is only a *preferred* candidate: the fullmatch test
+      // still gates it, so a narrow group like ({user}Root) cannot be forced.
+      // The outcome is recorded so the caller learns which pins actually
+      // landed instead of assuming a consistency it did not get.
+      const pinned = preferredValue(entities, g.name)
+      if (pinned !== undefined) {
+        if (probe.test(pinned)) value = pinned
+        recordOutcome(entities, g.name, value !== null)
+      }
+      if (value === null) {
+        const atMs = entities?.clock?.atMs
+        for (const cand of candidates(g.name, variant, atMs)) {
+          if (probe.test(cand)) { value = cand; break }
+        }
       }
     }
     let replacement: string
     if (value === null) {
-      replacement = `(?:${substitute(g.inner, chosen, variant)})`
+      replacement = `(?:${substitute(g.inner, chosen, variant, entities)})`
     } else {
       chosen[g.name] = value
       // Capturing, so branch selection can see this alternative carries a real
@@ -496,7 +520,7 @@ export function synthFragment(
     return { fragment: null, chosen: {}, reason: 'redos risk (nested quantifier)' }
   }
   try {
-    const { pattern, chosen } = substituteSemantics(pat, opts.variant ?? 0)
+    const { pattern, chosen } = substituteSemantics(pat, opts.variant ?? 0, opts.entities)
     return { fragment: generate(pattern, opts), chosen }
   } catch (e) {
     return { fragment: null, chosen: {}, reason: `generate: ${(e as Error).message}` }

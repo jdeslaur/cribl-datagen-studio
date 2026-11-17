@@ -8,6 +8,7 @@
  * match. Both are reported rather than assumed.
  */
 import type { Evaluation, ParserDef, WireFormat } from './types'
+import type { EntityContext } from './entities'
 import { compileField } from './regexDialect'
 import {
   FILL_TOKEN,
@@ -172,7 +173,7 @@ function assembleTree(
   const tree: TreeNode = {}
 
   for (const pat of jsonPats) {
-    for (const [path, value] of treeMembers(pat, opts.variant ?? 0)) {
+    for (const [path, value] of treeMembers(pat, opts.variant ?? 0, opts.entities)) {
       insert(tree, path, coerce(value))
     }
     for (const [path, value] of literalMembers(pat)) {
@@ -213,13 +214,13 @@ function assembleTree(
   return { line, injected, skipped, realism }
 }
 
-function treeMembers(pattern: string, variant: number): [string[], string][] {
+function treeMembers(pattern: string, variant: number, entities?: EntityContext): [string[], string][] {
   const out: [string[], string][] = []
   let groups: ReturnType<typeof findGroups>
   let chosen: Record<string, string>
   try {
     groups = findGroups(pattern)
-    chosen = substituteSemantics(pattern, variant).chosen
+    chosen = substituteSemantics(pattern, variant, entities).chosen
   } catch {
     return out
   }
@@ -353,7 +354,7 @@ const POLICIES: [BranchPolicy, boolean, number][] = [
   ['content', true, 0],
 ]
 
-export function buildLine(def: ParserDef, variant = 0): Evaluation {
+export function buildLine(def: ParserDef, variant = 0, entities?: EntityContext): Evaluation {
   const patterns = def.fields.filter((p) => p.trim())
   const { safe, unevaluable } = compileFields(patterns)
   const safePats = safe.map((s) => s.pattern)
@@ -362,7 +363,7 @@ export function buildLine(def: ParserDef, variant = 0): Evaluation {
 
   const strategies: Assembled[] = []
   for (const [branchPolicy, fillOptional, realism] of POLICIES) {
-    const opts: SynthOptions = { variant, branchPolicy, fillOptional }
+    const opts: SynthOptions = { variant, branchPolicy, fillOptional, entities }
     strategies.push(assembleFlat(def, safePats, score, opts, realism))
     if (jsonPats.length) {
       strategies.push(assembleTree(def, jsonPats, safePats, score, opts, realism))
