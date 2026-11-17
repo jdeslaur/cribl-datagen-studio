@@ -423,3 +423,14 @@ src/                 code (kept out of the data directory)
 vendor-data/         sparse clone of Content-Doc (untrusted input)
 datagen/             generated output + _index.tsv
 ```
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
+
+The parser-definition corpus this derives from is also Apache-2.0 and is
+**not redistributed here**: it is read from a local checkout supplied via
+`CORPUS_DIR`, and that checkout is gitignored. [NOTICE](NOTICE) records the
+dependency and the modifications made, which is what Apache-2.0 §4(a)–(c)
+require of a derivative work. Both files are copied into the pack tarball,
+since the tarball is itself a distribution.

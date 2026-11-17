@@ -43,16 +43,32 @@ try {
   writeFileSync(
     join(stage, 'package.json'),
     JSON.stringify(
-      { name: pkg.name, version: pkg.version, description: pkg.description },
+      {
+        name: pkg.name,
+        version: pkg.version,
+        description: pkg.description,
+        license: pkg.license,
+      },
       null,
       2,
     ) + '\n',
   )
 
+  // The tarball is itself a distribution, so Apache-2.0 section 4(a)/(d)
+  // requires the license text and the NOTICE to travel with it.
+  const legal = ['LICENSE', 'NOTICE'].filter((f) => existsSync(join(root, f)))
+  for (const f of legal) cpSync(join(root, f), join(stage, f))
+  if (legal.length < 2) {
+    console.warn(
+      `warning: ${['LICENSE', 'NOTICE'].filter((f) => !legal.includes(f)).join(' and ')} ` +
+        'missing — the pack will ship without required attribution.',
+    )
+  }
+
   const out = join(root, `${pkg.name}-${pkg.version}.tgz`)
   // -C so the archive contains package.json/static/default at the top level
   // rather than a wrapping directory.
-  execFileSync('tar', ['-czf', out, '-C', stage, 'package.json', 'static', 'default'], {
+  execFileSync('tar', ['-czf', out, '-C', stage, 'package.json', ...legal, 'static', 'default'], {
     stdio: 'inherit',
   })
   const kb = readFileSync(out).byteLength / 1024
