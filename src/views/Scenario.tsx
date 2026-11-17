@@ -1,0 +1,351 @@
+/**
+ * Attack scenarios: resolve a kill chain against the corpus, review it, edit
+ * the events by hand, and export.
+ *
+ * Editing is the reason this view is not just a list. A hand-edited line can
+ * stop satisfying its parser — delete a required substring and the parser will
+ * never match the event again — so every edit is re-verified immediately
+ * against that event's own definition rather than trusting the numbers from
+ * generation time.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { loadIndex, loadVendor } from '../corpus'
+import { SCENARIOS } from '../scenarios'
+import { verifyLine } from '../engine/generate'
+import { defaultEntities, ROLE_FIELDS, type EntityRole, type EntityValues } from '../engine/entities'
+import {
+  orderedEvents,
+  runScenario,
+  vendorsFor,
+  type MitreIndex,
+  type Scenario,
+  type ScenarioEvent,
+  type ScenarioRun,
+} from '../engine/scenario'
+import type { Evaluation, ParserDef } from '../engine/types'
+
+const FILL_RX = /&lt;FILLME&gt;|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME|"placeholder"/g
+const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
+
+function slug(name: string) {
+  return name.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_|_$/g, '') || 'unknown'
+}
+
+function download(name: string, text: string) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+/** One event: editable, re-verified on every keystroke. */
+function EventCard({
+  event,
+  line,
+  onChange,
+  edited,
+  entityValues,
+}: {
+  event: ScenarioEvent
+  line: string
+  onChange: (next: string) => void
+  edited: boolean
+  entityValues: EntityValues
+}) {
+  const [open, setOpen] = useState(false)
+  const def = event.def
+  // Re-verify the *current* text, not the generated text.
+  const live: Evaluation | null = useMemo(
+    () => (def ? verifyLine(line, def) : null),
+    [line, def],
+  )
+
+  if (!def || !live) {
+    return (
+      <div className="step unresolved">
+        <div className="step-head">
+          <span className="tech">{event.step.technique}</span>
+          <span className="label">{event.step.label}</span>
+          <span className="cat">{event.category}</span>
+        </div>
+        <div className="err">{event.unresolved}</div>
+      </div>
+    )
+  }
+
+  // The entity report describes what generation did. Once a line is edited it
+  // no longer describes the text on screen, so pins are re-checked against the
+  // current value -- otherwise a line with every entity deleted would still
+  // claim to have them pinned.
+  const landed = event.entities?.landed ?? []
+  const stillPinned = landed.filter((r) => {
+    const v = entityValues[r]
+    return v !== undefined && line.includes(v)
+  })
+  const lostPins = landed.filter((r) => !stillPinned.includes(r))
+
+  const condTotal = def.conditions.filter(Boolean).length
+  const condOk = condTotal - live.missingConditions.length
+  const broken = live.missingConditions.length > 0
+  const cov = live.nFields ? Math.round((100 * live.nMatched) / live.nFields) : 0
+  const time = new Date(event.atMs).toISOString().replace('T', ' ').slice(0, 19)
+
+  return (
+    <div className={`step${broken ? ' broken' : ''}`}>
+      <div className="step-head">
+        <span className="t">{time}</span>
+        <span className="tech">{event.step.technique}</span>
+        <span className="label">{event.step.label}</span>
+        <span className="cat">{event.category}</span>
+        {edited && <span className="badge">edited</span>}
+      </div>
+      <div className="step-sub">
+        {event.product} · <code>{def.name}</code>
+        {event.stackDeviation && (
+          <span className="deviation"> · off-stack: {event.stackDeviation}</span>
+        )}
+      </div>
+
+      <textarea
+        className={`event-edit${broken ? ' broken' : ''}`}
+        spellCheck={false}
+        value={line}
+        rows={Math.min(6, Math.ceil(line.length / 110) + 1)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+
+      <div className="step-stats">
+        <span className={broken ? 'bad' : 'ok'}>conditions {condOk}/{condTotal}</span>
+        <span className={cov === 100 ? 'ok' : cov >= 60 ? 'warn' : 'bad'}>
+          fields {live.nMatched}/{live.nFields} ({cov}%)
+        </span>
+        {live.jsonValid !== null && (
+          <span className={live.jsonValid ? 'ok' : 'bad'}>
+            json {live.jsonValid ? 'valid' : 'broken'}
+          </span>
+        )}
+        {stillPinned.length > 0 && (
+          <span className="ok">pinned {stillPinned.join(', ')}</span>
+        )}
+        {lostPins.length > 0 && (
+          <span className="bad" title="These entities were pinned at generation time but are no longer present in the edited text">
+            pin lost {lostPins.join(', ')}
+          </span>
+        )}
+        {event.entities && event.entities.unapplied.length > 0 && (
+          <span className="dim" title="No capture group in this parser belongs to these roles, so the pin was never consulted">
+            not applicable {event.entities.unapplied.join(', ')}
+          </span>
+        )}
+        <button className="link" onClick={() => setOpen(!open)}>
+          {open ? 'hide' : 'show'} extracted fields
+        </button>
+      </div>
+
+      {broken && (
+        <div className="note warn">
+          This edit removed {live.missingConditions.length} required substring
+          {live.missingConditions.length > 1 ? 's' : ''} — the parser will no longer match
+          this event: <code>{live.missingConditions.join('  ')}</code>
+        </div>
+      )}
+
+      {open && (
+        <table className="fields compact">
+          <tbody>
+            {Object.keys(live.captures).sort().map((k) => (
+              <tr key={k}>
+                <td className="k">{k}</td>
+                <td className="v">{live.captures[k].slice(0, 110)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+export default function ScenarioView() {
+  const [mitre, setMitre] = useState<MitreIndex | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [scenario, setScenario] = useState<Scenario>(SCENARIOS[0])
+  const [entities, setEntities] = useState<EntityValues>(defaultEntities())
+  const [run, setRun] = useState<ScenarioRun | null>(null)
+  const [lines, setLines] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const base = new URL('corpus/mitre.json', new URL(import.meta.env.BASE_URL, window.location.href)).href
+    fetch(base)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`mitre.json: HTTP ${r.status}`))))
+      .then(setMitre, (e: Error) => setError(e.message))
+  }, [])
+
+  async function generate(s: Scenario, ents: EntityValues) {
+    if (!mitre) return
+    setBusy(true)
+    setError(null)
+    try {
+      const index = await loadIndex()
+      const fileFor = new Map(index.vendors.map((v) => [v.vendor, v.file]))
+      // Only the vendors the planned stack needs, not the whole corpus.
+      const needed = vendorsFor(s, mitre).filter((v) => fileFor.has(v))
+      const chunks = await Promise.all(needed.map((v) => loadVendor(fileFor.get(v)!)))
+      const byName = new Map<string, ParserDef>()
+      for (const defs of chunks) for (const d of defs) byName.set(d.name, d)
+
+      const r = runScenario(s, mitre, (n) => byName.get(n), ents, Date.now())
+      setRun(r)
+      setLines(r.events.map((e) => e.line))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const ordered = run ? orderedEvents(run) : []
+  const editedCount = run ? run.events.filter((e, i) => lines[i] !== e.line).length : 0
+
+  function exportMerged() {
+    if (!run) return
+    const rows = run.events
+      .map((e, i) => ({ at: e.atMs, line: lines[i] }))
+      .filter((r) => r.line)
+      .sort((a, b) => a.at - b.at)
+    download(`${run.scenario.id}.log`, rows.map((r) => r.line).join('\n') + '\n')
+  }
+
+  function exportPerSource() {
+    if (!run) return
+    const bySource = new Map<string, { at: number; line: string }[]>()
+    run.events.forEach((e, i) => {
+      if (!lines[i] || !e.def) return
+      const key = slug(e.product)
+      const arr = bySource.get(key)
+      if (arr) arr.push({ at: e.atMs, line: lines[i] })
+      else bySource.set(key, [{ at: e.atMs, line: lines[i] }])
+    })
+    for (const [source, rows] of bySource) {
+      rows.sort((a, b) => a.at - b.at)
+      download(`${run.scenario.id}--${source}.log`, rows.map((r) => r.line).join('\n') + '\n')
+    }
+  }
+
+  if (error && !mitre) {
+    return <div className="content"><div className="err">Failed to load technique mappings: {error}</div></div>
+  }
+
+  return (
+    <div className="content" style={{ maxWidth: 1180 }}>
+      <h2 className="title" style={{ fontFamily: 'var(--sans)' }}>Attack scenarios</h2>
+      <div className="subtitle">
+        A chain of MITRE techniques resolved against the corpus into real parsers, sharing
+        one cast of entities and one timeline ending now. Review and edit before export —
+        every change is re-checked against that event's own parser.
+      </div>
+
+      <section className="block">
+        <h3>Scenario</h3>
+        <div className="scenario-pick">
+          {SCENARIOS.map((s) => (
+            <button
+              key={s.id}
+              className={`scenario-card${s.id === scenario.id ? ' sel' : ''}`}
+              onClick={() => { setScenario(s); setRun(null) }}
+            >
+              <div className="nm">{s.name}</div>
+              <div className="meta">{s.steps.length} steps · {s.steps.map((x) => x.category).filter((c, i, a) => a.indexOf(c) === i).join(', ')}</div>
+            </button>
+          ))}
+        </div>
+        <div className="note" style={{ marginTop: 12 }}>{scenario.description}</div>
+      </section>
+
+      <section className="block">
+        <h3>Entities — shared across every step</h3>
+        <div className="entity-grid">
+          {ROLES.map((role) => (
+            <label key={role}>
+              <span>{role}</span>
+              <input
+                value={entities[role] ?? ''}
+                placeholder="(not pinned)"
+                onChange={(e) => setEntities({ ...entities, [role]: e.target.value || undefined })}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="controls" style={{ marginTop: 12 }}>
+          <button className="btn primary" disabled={busy || !mitre} onClick={() => void generate(scenario, entities)}>
+            {busy ? 'Resolving…' : run ? 'Regenerate' : 'Generate scenario'}
+          </button>
+          <button className="btn" onClick={() => setEntities(defaultEntities(Math.floor(Math.random() * 4)))}>
+            Shuffle entities
+          </button>
+        </div>
+        {error && <div className="err" style={{ marginTop: 10 }}>{error}</div>}
+      </section>
+
+      {run && (
+        <>
+          <section className="block">
+            <h3>Resolved stack — one product per category</h3>
+            <table className="fields">
+              <tbody>
+                {Object.entries(run.stack).map(([cat, product]) => (
+                  <tr key={cat}><td className="k">{cat}</td><td className="v">{product}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="note" style={{ marginTop: 10 }}>
+              Steps sharing a category resolve to the same product, so the stream reads as
+              one estate rather than a parade of vendors. Chosen by how many of the
+              scenario's steps a product can cover, then by how thoroughly the corpus
+              models it.
+            </div>
+          </section>
+
+          <section className="block">
+            <h3>
+              Timeline — {ordered.length} event{ordered.length === 1 ? '' : 's'}
+              {editedCount > 0 && ` · ${editedCount} edited`}
+            </h3>
+            <div className="controls" style={{ marginBottom: 14 }}>
+              <button className="btn primary" onClick={exportMerged}>Download merged .log</button>
+              <button className="btn" onClick={exportPerSource}>Download per source</button>
+              <button className="btn" onClick={() => void navigator.clipboard?.writeText(
+                run.events.map((_e, i) => lines[i]).filter(Boolean).join('\n'),
+              )}>Copy events</button>
+              {editedCount > 0 && (
+                <button className="btn" onClick={() => setLines(run.events.map((e) => e.line))}>
+                  Revert edits
+                </button>
+              )}
+            </div>
+            {run.events.map((e, i) => (
+              <EventCard
+                key={`${e.step.technique}-${i}`}
+                event={e}
+                line={lines[i] ?? ''}
+                edited={lines[i] !== e.line}
+                entityValues={run.entities}
+                onChange={(next) => {
+                  const copy = [...lines]
+                  copy[i] = next
+                  setLines(copy)
+                }}
+              />
+            ))}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}
+
+export { FILL_RX }

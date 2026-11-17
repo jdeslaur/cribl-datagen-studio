@@ -354,6 +354,33 @@ const POLICIES: [BranchPolicy, boolean, number][] = [
   ['content', true, 0],
 ]
 
+/**
+ * Re-verify an arbitrary line against a definition.
+ *
+ * Needed because scenario events are hand-editable: an edit can break a
+ * condition and stop the parser matching the event altogether, and the only
+ * honest way to present that is to re-check on every change rather than trust
+ * the numbers from generation time.
+ */
+export function verifyLine(line: string, def: ParserDef): Evaluation {
+  const patterns = def.fields.filter((p) => p.trim())
+  const { safe, unevaluable } = compileFields(patterns)
+  const ev = evaluate(sanitize(line), def, safe)
+  const { pinned } = conditionMembers(def.conditions)
+  return {
+    line: ev.line,
+    format: detectFormat(ev.line),
+    nFields: safe.length,
+    nMatched: ev.nMatched,
+    missingConditions: ev.missingConditions,
+    unevaluable,
+    captures: ev.captures,
+    jsonValid: ev.jsonValid,
+    injectedConditions: [],
+    pinned: Object.fromEntries(pinned.map((p) => [p.path[p.path.length - 1], p.value])),
+  }
+}
+
 export function buildLine(def: ParserDef, variant = 0, entities?: EntityContext): Evaluation {
   const patterns = def.fields.filter((p) => p.trim())
   const { safe, unevaluable } = compileFields(patterns)

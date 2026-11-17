@@ -110,15 +110,23 @@ _WORD = re.compile(r"[a-z0-9]+")
 
 
 def _name_category(product_key):
-    """Category implied by the product/vendor name, or None."""
+    """Category implied by the product/vendor name, or None.
+
+    The *most specific* matching hint wins, measured by hint length. Returning
+    the first match in dict order made "Cisco/IronPort_Web_Security" an email
+    product, because the vendor hint `ironport` was tested before the more
+    specific `web security`.
+    """
     words = _WORD.findall(product_key.lower().replace("_", " "))
     text = " ".join(words)
+    best = None
     for cat, hints in NAME_HINTS.items():
         for h in hints:
             # Multi-word hints match as a phrase; single words on a boundary.
             if (" " in h and h in text) or (" " not in h and h in words):
-                return cat
-    return None
+                if best is None or len(h) > best[0]:
+                    best = (len(h), cat)
+    return best[1] if best else None
 
 
 def categorize(product_key, data_types):
@@ -182,6 +190,10 @@ def main():
         key: {
             "category": categorize(key, dts),
             "dataTypes": sorted(d for d in dts if d),
+            # How thoroughly the corpus models this product. Used to prefer a
+            # representative product over an obscure one when several could
+            # serve the same role.
+            "nParsers": sum(dts.values()),
         }
         for key, dts in product_types.items()
     }

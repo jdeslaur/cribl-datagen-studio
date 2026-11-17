@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import Browse from './views/Browse'
 import Reverse from './views/Reverse'
+import ScenarioView from './views/Scenario'
 
-type Tab = 'browse' | 'reverse'
+type Tab = 'browse' | 'reverse' | 'scenario'
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('browse')
@@ -18,9 +19,16 @@ export default function App() {
           <button aria-current={tab === 'reverse'} onClick={() => setTab('reverse')}>
             Reverse a parser
           </button>
+          <button aria-current={tab === 'scenario'} onClick={() => setTab('scenario')}>
+            Attack scenarios
+          </button>
         </nav>
       </header>
-      <main>{tab === 'browse' ? <Browse /> : <Reverse />}</main>
+      <main>
+        {tab === 'browse' && <Browse />}
+        {tab === 'reverse' && <Reverse />}
+        {tab === 'scenario' && <ScenarioView />}
+      </main>
     </div>
   )
 }
