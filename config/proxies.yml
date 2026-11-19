@@ -1,18 +1,30 @@
 # Reverse-proxy targets provisioned for this pack at install time.
 #
-# This app needs none: reconstruction and generation run entirely client-side,
-# and the corpus ships as static assets under static/corpus/. No upstream API
-# is called, so no credentials ever reach the browser.
+# The browser sends only the Cribl platform bearer token. The proxy layer
+# strips the /p/datagen-studio/proxy/<name> prefix, injects the headers below
+# server-side, and forwards to baseUrl + the remaining path. That is why the
+# HEC token lives here and never reaches the SPA.
 #
-# To add one later, declare it here and route requests through
-#   ${CRIBL_API_URL}/p/datagen-studio/proxy/<proxy-name>/...
-# sending only the Cribl bearer token from the browser; the proxy layer injects
-# the upstream credentials server-side.
+# ---------------------------------------------------------------------------
+# REQUIRED BEFORE USE: replace baseUrl and the HEC token below.
+# ---------------------------------------------------------------------------
 #
-# example:
-#   threat-intel:
-#     baseUrl: https://api.example.com
-#     headers:
-#       - name: Authorization
-#         value: 'Bearer <token>'
-{}
+# `hec` is the destination the Attack Scenarios view fires into. It must point
+# at a Splunk HEC source on a Cribl Stream worker. The SPA appends
+# `/services/collector/event`, so baseUrl must NOT include that path.
+#
+# The /event endpoint is used rather than /raw because scenario events are
+# deliberately back-dated across the window before the trigger, and that spread
+# is the attack chain. /event carries an explicit per-event `time`, so the
+# sequence survives; /raw would leave the receiving source to stamp arrival
+# time and collapse the whole chain to one instant.
+
+hec:
+  baseUrl: https://CHANGE-ME.cribl.cloud:8088
+  headers:
+    - name: Authorization
+      value: 'Splunk 00000000-0000-0000-0000-000000000000'
+
+# To add another destination, declare it here and select it in the UI's
+# transport list. Only send the Cribl bearer token from the browser; upstream
+# credentials belong in this file.

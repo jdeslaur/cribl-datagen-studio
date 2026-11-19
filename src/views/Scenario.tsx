@@ -23,6 +23,7 @@ import {
   type ScenarioRun,
 } from '../engine/scenario'
 import type { Evaluation, ParserDef } from '../engine/types'
+import FirePanel from '../components/FirePanel'
 
 const FILL_RX = /&lt;FILLME&gt;|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME|"placeholder"/g
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
@@ -309,6 +310,8 @@ export default function ScenarioView() {
               models it.
             </div>
           </section>
+
+          <FirePanel scenarioId={run.scenario.id} events={run.events} lines={lines} />
 
           <section className="block">
             <h3>

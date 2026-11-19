@@ -434,3 +434,58 @@ The parser-definition corpus this derives from is also Apache-2.0 and is
 dependency and the modifications made, which is what Apache-2.0 §4(a)–(c)
 require of a derivative work. Both files are copied into the pack tarball,
 since the tarball is itself a distribution.
+
+## Injecting a scenario into Cribl
+
+The baseline datagen runs continuously; a scenario is a point-in-time burst
+fired on demand from the Attack Scenarios view.
+
+**Transport is HTTP, and from the SPA that is not a preference** — a static page
+has no raw socket API, so TCP is unavailable. It is also the better fit: an HTTP
+response is an acknowledgement, whereas a raw TCP write only confirms bytes left
+the process. Silent loss is the worst failure mode for a one-shot injection,
+because you would conclude a detection is broken when the events never arrived.
+
+Splunk HEC `/services/collector/event` is the implemented transport. `/event`
+rather than `/raw` because scenario events are deliberately back-dated across
+the window before the trigger, and **that spread is the attack chain**. `/event`
+carries an explicit per-event `time`; `/raw` would leave the receiving source to
+stamp arrival time and collapse the whole chain into one instant.
+
+> Not chosen: the **Cribl HTTP** source. It looks like the natural target but is
+> documented as Cribl-to-Cribl transfer only, distributed deployments only, and
+> with no event breaker support — so it cannot recover the timestamps.
+
+### Setup
+
+1. Expose a Splunk HEC source on a Cribl Stream worker.
+2. Set `baseUrl` and the HEC token in [`config/proxies.yml`](config/proxies.yml)
+   under the `hec` entry. The SPA appends `/services/collector/event`, so
+   `baseUrl` must not include that path.
+3. The browser sends only the Cribl platform bearer token; the proxy layer
+   injects the HEC token server-side, so it never reaches the page.
+
+For local testing, switch the route to **direct URL** and supply a token — that
+path is subject to CORS and does send the token from the page, so it is not for
+production.
+
+### Run id and dry run
+
+Every event carries `fields.datagen_run_id`, e.g.
+`credential-phishing-20261119T015253Z-io2g`. Without it, firing the same
+scenario twice produces two indistinguishable overlapping chains; with it you
+can isolate one attempt.
+
+**Dry run shows the exact bytes** before anything is sent. That matters more
+than usual here: the wire details could not be verified against Cribl's docs
+(two of the relevant pages refuse automated fetches), and the credential is
+injected out of sight by the proxy layer. Credentials are redacted in the
+preview and in the downloadable payload.
+
+Delivery reports each request separately rather than collapsing to one success
+flag — a partial delivery is a real outcome, and rounding it up to success would
+mean claiming a chain landed when half of it did not.
+
+New transports implement the `Transport` interface in
+[`src/engine/transport.ts`](src/engine/transport.ts); the shape most likely to
+need correcting is isolated behind that one boundary.
