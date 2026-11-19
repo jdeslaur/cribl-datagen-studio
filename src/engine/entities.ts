@@ -32,6 +32,7 @@ export type EntityRole =
   | 'domain'
   | 'process'
   | 'file'
+  | 'uri'
 
 /**
  * Field names each role claims. Order matters only for documentation; lookup
@@ -50,6 +51,11 @@ export const ROLE_FIELDS: Record<EntityRole, string[]> = {
   domain: ['domain', 'email_domain', 'src_domain', 'dest_domain', 'web_domain'],
   process: ['process_name', 'process', 'command_line', 'process_command_line'],
   file: ['file_name', 'file_path', 'attachment_name'],
+  // The request target. Separate from `file` because an exploit attempt's
+  // payload lives in the URI, and web parsers capture it as url/uri rather
+  // than as a filename -- so varying `file` left the payloads out of the line
+  // entirely, which is the whole signal for T1190.
+  uri: ['uri', 'uri_path', 'url', 'full_url', 'uri_query'],
 }
 
 const FIELD_TO_ROLE = new Map<string, EntityRole>()
@@ -142,6 +148,79 @@ export function entityReport(ctx: EntityContext): EntityReport {
     rejected: requested.filter((r) => !ctx.landed.has(r) && ctx.rejected.has(r)),
     unapplied: requested.filter((r) => !ctx.landed.has(r) && !ctx.rejected.has(r)),
   }
+}
+
+/**
+ * Pools for roles that vary *within* a step.
+ *
+ * A swarm is characterised by breadth and concurrency, not by a sequence: many
+ * egress addresses hitting many accounts and hosts in a tight window. Holding
+ * every entity constant across a burst would produce a replay of one event,
+ * which no rate- or cardinality-based detection would treat as a swarm.
+ */
+const VARY_POOLS: Partial<Record<EntityRole, string[]>> = {
+  // Deliberately spread across unrelated /24s: a swarm's egress points do not
+  // share a subnet, and "distinct source count" is a primary detection signal.
+  sourceIp: [
+    '203.0.113.17', '203.0.113.94', '198.51.100.23', '198.51.100.188',
+    '192.0.2.44', '192.0.2.201', '203.0.113.231', '198.51.100.7',
+    '192.0.2.119', '203.0.113.60', '198.51.100.145', '192.0.2.88',
+  ],
+  // Low attempts per account across many accounts is what distinguishes
+  // spraying from brute force, and it is how lockout thresholds are dodged.
+  actor: [
+    'a.okafor', 'b.lindqvist', 'c.moreau', 'd.ibrahim', 'e.navarro',
+    'f.takahashi', 'g.mbeki', 'h.kowalski', 'i.petrov', 'j.deslauriers',
+    'k.oyelaran', 'l.svensson', 'm.chen', 'n.abadi', 'o.ferreira',
+    'p.kaur', 'q.ramirez', 'r.nakamura', 's.oduya', 't.novak',
+  ],
+  targetHost: [
+    'srv-web-01', 'srv-web-02', 'srv-api-01', 'srv-api-02', 'srv-files-01',
+    'srv-db-01', 'srv-vpn-01', 'srv-mail-01', 'srv-print-01', 'srv-dc-01',
+  ],
+  targetIp: [
+    '10.9.33.8', '10.9.33.9', '10.9.33.21', '10.9.41.4', '10.9.41.17',
+    '10.9.50.2', '10.9.50.33', '10.9.60.11', '10.9.60.12', '10.9.70.5',
+  ],
+  file: [
+    'passwd', 'shadow', 'config.php', '.env', 'id_rsa',
+    'web.config', 'credentials.json', 'backup.sql',
+  ],
+  // Probe paths a swarm sprays at a public-facing app: traversal, secret
+  // files, exposed admin and framework endpoints. Distinct payloads in rapid
+  // succession from many sources is the detection signal for T1190.
+  uri: [
+    '/.env',
+    '/../../../../etc/passwd',
+    '/.git/config',
+    '/actuator/env',
+    '/admin/config.php',
+    '/wp-login.php',
+    '/phpmyadmin/index.php',
+    '/api/v1/users?id=1%20OR%201=1',
+    '/cgi-bin/test.cgi',
+    '/.aws/credentials',
+    '/server-status',
+    '/api/v2/export?path=../../secrets',
+  ],
+  process: [
+    'python3', 'curl', 'httpx', 'nmap', 'sqlmap', 'ffuf', 'nuclei', 'node',
+  ],
+}
+
+/**
+ * The k-th value for a role that varies within a burst, or undefined if the
+ * role has no pool (in which case the pinned value is reused unchanged).
+ */
+export function variedValue(role: EntityRole, k: number): string | undefined {
+  const pool = VARY_POOLS[role]
+  if (!pool || !pool.length) return undefined
+  return pool[k % pool.length]
+}
+
+/** How many distinct values a varying role can take before repeating. */
+export function poolSize(role: EntityRole): number {
+  return VARY_POOLS[role]?.length ?? 0
 }
 
 /** A plausible cast of entities for a scenario run. */

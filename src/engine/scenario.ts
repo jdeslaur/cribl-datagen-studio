@@ -27,6 +27,7 @@ import {
   createContext,
   entityReport,
   scenarioClocks,
+  variedValue,
   type EntityReport,
   type EntityRole,
   type EntityValues,
@@ -55,6 +56,24 @@ export interface ScenarioStep {
   parser?: string
   /** Roles this step is meant to correlate on; surfaced in the UI. */
   roles?: EntityRole[]
+  /**
+   * Events this step emits. Default 1.
+   *
+   * A swarm is defined by volume and concurrency rather than by a sequence, so
+   * a rate- or cardinality-based detection cannot fire on one event per step.
+   */
+  repeat?: number
+  /**
+   * Seconds across which the repeats are spread, ending at `offsetSec`. A
+   * tight spread relative to `repeat` is the machine-paced signature: no human
+   * enumerates 20 hosts in 40 seconds.
+   */
+  spreadSec?: number
+  /**
+   * Roles that change per repeat. Holding everything constant would emit the
+   * same event N times, which reads as a replay rather than a swarm.
+   */
+  vary?: EntityRole[]
 }
 
 export interface Scenario {
@@ -77,6 +96,9 @@ export interface ScenarioEvent {
   edited: boolean
   evaluation: Evaluation | null
   entities: EntityReport | null
+  /** Position within this step's burst, and the burst size. */
+  repeatIndex: number
+  repeatTotal: number
   /** Why a step produced nothing, when it did. */
   unresolved?: string
   /**
@@ -210,6 +232,8 @@ export function runScenario(
         edited: false,
         evaluation: null,
         entities: null,
+        repeatIndex: 0,
+        repeatTotal: 0,
         unresolved: names.length
           ? `${names.length} parser(s) map to ${step.technique} in category "${step.category}", but none are loaded`
           : `no parser maps to ${step.technique} in category "${step.category}"`,
@@ -217,8 +241,9 @@ export function runScenario(
       return
     }
 
-    // Generate a few candidates and keep the one that verifies best, so a step
-    // is not silently shipped with a parser that generates badly.
+    // Resolve the parser once per step, not once per event: a burst from one
+    // source should come from one product, and trying every candidate for
+    // every repeat would multiply the work by the burst size for no gain.
     let best: { name: string; ev: Evaluation; report: EntityReport } | null = null
     for (const name of resolvable.slice(0, MAX_CANDIDATES)) {
       const def = lookup(name)!
@@ -232,21 +257,50 @@ export function runScenario(
     const def = lookup(best!.name)!
     const meta = mitre.parsers[best!.name]
     const product = meta?.product ?? `${def.vendor}/${def.product}`
-    events.push({
-      stackDeviation: deviated
-        ? `${stack[step.category]} has no parser for ${step.technique}; used ${product}`
-        : undefined,
-      step,
-      def,
-      techniqueName: mitre.techniques[step.technique]?.name ?? '',
-      product,
-      category: step.category,
-      atMs: clock.atMs,
-      line: best!.ev.line,
-      edited: false,
-      evaluation: best!.ev,
-      entities: best!.report,
-    })
+    const deviation = deviated
+      ? `${stack[step.category]} has no parser for ${step.technique}; used ${product}`
+      : undefined
+
+    const total = Math.max(1, step.repeat ?? 1)
+    const spread = step.spreadSec ?? 0
+    for (let k = 0; k < total; k++) {
+      // Repeats run from earliest to the step's own offset, so a burst builds
+      // up to its nominal moment rather than starting there.
+      const backSec = total > 1 ? Math.round((spread * (total - 1 - k)) / (total - 1)) : 0
+      const atMs = clock.atMs - backSec * 1000
+
+      const perEvent: EntityValues = { ...entities }
+      for (const role of step.vary ?? []) {
+        const v = variedValue(role, k)
+        if (v !== undefined) perEvent[role] = v
+      }
+
+      // k=0 reuses the evaluation from resolution; later repeats regenerate so
+      // the varied entities actually appear in the line.
+      let ev = best!.ev
+      let report = best!.report
+      if (k > 0 || (step.vary?.length ?? 0) > 0) {
+        const ctx = createContext(perEvent, { atMs })
+        ev = buildLine(def, i + k, ctx)
+        report = entityReport(ctx)
+      }
+
+      events.push({
+        stackDeviation: deviation,
+        step,
+        def,
+        techniqueName: mitre.techniques[step.technique]?.name ?? '',
+        product,
+        category: step.category,
+        atMs,
+        line: ev.line,
+        edited: false,
+        evaluation: ev,
+        entities: report,
+        repeatIndex: k,
+        repeatTotal: total,
+      })
+    }
   })
 
   return { scenario, anchorMs, entities, events, stack }

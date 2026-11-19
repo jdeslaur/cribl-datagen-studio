@@ -28,6 +28,17 @@ import FirePanel from '../components/FirePanel'
 const FILL_RX = /&lt;FILLME&gt;|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME|"placeholder"/g
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
 
+/** Consecutive events sharing a step object are one burst. */
+function groupByStep(events: ScenarioEvent[]): { firstIndex: number; events: ScenarioEvent[] }[] {
+  const out: { firstIndex: number; events: ScenarioEvent[] }[] = []
+  events.forEach((e, i) => {
+    const last = out[out.length - 1]
+    if (last && last.events[0].step === e.step) last.events.push(e)
+    else out.push({ firstIndex: i, events: [e] })
+  })
+  return out
+}
+
 function slug(name: string) {
   return name.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_|_$/g, '') || 'unknown'
 }
@@ -170,6 +181,71 @@ function EventCard({
   )
 }
 
+
+/**
+ * A burst step rendered as one group rather than N cards.
+ *
+ * Swarm steps emit 20-odd events each, and 116 stacked editors is unusable.
+ * The first few are shown so the shape is visible; the rest expand on demand.
+ * Editing stays per-event, since the point of editing is to change one line.
+ */
+function StepGroup({
+  events,
+  firstIndex,
+  lines,
+  onChange,
+  entityValues,
+}: {
+  events: ScenarioEvent[]
+  firstIndex: number
+  lines: string[]
+  onChange: (index: number, next: string) => void
+  entityValues: EntityValues
+}) {
+  const PREVIEW = 3
+  const [expanded, setExpanded] = useState(false)
+  const step = events[0].step
+  const shown = expanded ? events : events.slice(0, PREVIEW)
+  const times = events.map((e) => e.atMs).sort((a, b) => a - b)
+  const spanSec = Math.round((times[times.length - 1] - times[0]) / 1000)
+  const perMin = spanSec > 0 ? (events.length / (spanSec / 60)).toFixed(1) : '∞'
+  const editedHere = events.filter((e, k) => lines[firstIndex + k] !== e.line).length
+
+  return (
+    <div className="burst">
+      <div className="burst-head">
+        <span className="n">{events.length}×</span>
+        <span className="tech">{step.technique}</span>
+        <span className="label">{step.label}</span>
+        <span className="cat">{step.category}</span>
+        <span className="rate">
+          {spanSec}s · {perMin}/min
+        </span>
+        {editedHere > 0 && <span className="badge">{editedHere} edited</span>}
+      </div>
+      <div className="burst-sub">
+        {events[0].product} · <code>{events[0].def?.name}</code>
+        {step.vary?.length ? ` · varying ${step.vary.join(', ')}` : ''}
+      </div>
+      {shown.map((e, k) => (
+        <EventCard
+          key={firstIndex + k}
+          event={e}
+          line={lines[firstIndex + k] ?? ''}
+          edited={lines[firstIndex + k] !== e.line}
+          entityValues={entityValues}
+          onChange={(next) => onChange(firstIndex + k, next)}
+        />
+      ))}
+      {events.length > PREVIEW && (
+        <button className="btn" onClick={() => setExpanded(!expanded)}>
+          {expanded ? `Collapse to ${PREVIEW}` : `Show all ${events.length} events`}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export default function ScenarioView() {
   const [mitre, setMitre] = useState<MitreIndex | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -207,6 +283,14 @@ export default function ScenarioView() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function editLine(index: number, next: string) {
+    setLines((prev) => {
+      const copy = [...prev]
+      copy[index] = next
+      return copy
+    })
   }
 
   const ordered = run ? orderedEvents(run) : []
@@ -330,20 +414,27 @@ export default function ScenarioView() {
                 </button>
               )}
             </div>
-            {run.events.map((e, i) => (
-              <EventCard
-                key={`${e.step.technique}-${i}`}
-                event={e}
-                line={lines[i] ?? ''}
-                edited={lines[i] !== e.line}
-                entityValues={run.entities}
-                onChange={(next) => {
-                  const copy = [...lines]
-                  copy[i] = next
-                  setLines(copy)
-                }}
-              />
-            ))}
+            {groupByStep(run.events).map((g) =>
+              g.events.length === 1 ? (
+                <EventCard
+                  key={g.firstIndex}
+                  event={g.events[0]}
+                  line={lines[g.firstIndex] ?? ''}
+                  edited={lines[g.firstIndex] !== g.events[0].line}
+                  entityValues={run.entities}
+                  onChange={(next) => editLine(g.firstIndex, next)}
+                />
+              ) : (
+                <StepGroup
+                  key={g.firstIndex}
+                  events={g.events}
+                  firstIndex={g.firstIndex}
+                  lines={lines}
+                  entityValues={run.entities}
+                  onChange={editLine}
+                />
+              ),
+            )}
           </section>
         </>
       )}

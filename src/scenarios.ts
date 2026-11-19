@@ -103,6 +103,121 @@ export const SCENARIOS: Scenario[] = [
   },
 ]
 
+/**
+ * Detection test case: an autonomous agent swarm doing recon then exploitation.
+ *
+ * This chain is deliberately a different *shape* from the others. The signal is
+ * not a sequence of five distinctive events — it is volume, breadth and
+ * machine-paced timing:
+ *
+ *   - **cardinality**: many egress addresses, many targets, many accounts
+ *   - **rate**: enumeration no human could perform by hand
+ *   - **breadth before depth**: everything is swept before anything is pressed
+ *   - **immediate pivot**: recon to exploit attempt in minutes, not days
+ *
+ * A detection for this keys on distinct-source-count, distinct-target-count and
+ * events-per-minute, so a one-event-per-step chain could never trigger it.
+ * Hence `repeat`/`spreadSec`/`vary`.
+ *
+ * Note what is *absent*. The obvious external-recon techniques — T1595 Active
+ * Scanning, T1590/T1592/T1589 reconnaissance — are not in the corpus at all,
+ * because the mappings cover telemetry an enterprise can actually see and
+ * pre-compromise scanning from the internet largely is not. So the chain starts
+ * where observability starts: at service and account enumeration.
+ */
+export const AGENT_SWARM: Scenario = {
+  id: 'agent-swarm-recon-exploit',
+  name: 'Agent swarm: recon and exploit attempts',
+  description:
+    'An autonomous agent swarm sweeps the estate from a dozen egress addresses, ' +
+    'enumerates services, hosts, shares and accounts at machine pace, sprays ' +
+    'credentials thinly across many accounts to stay under lockout thresholds, ' +
+    'then pivots straight into exploit attempts against public-facing apps. ' +
+    'Detection signal is cardinality and rate, not any single event.',
+  steps: [
+    {
+      technique: 'T1046',
+      category: 'network',
+      offsetSec: 2700,
+      label: 'Service scanning across the estate',
+      roles: ['sourceIp', 'targetIp'],
+      repeat: 24,
+      spreadSec: 180, // 24 events in 3 minutes: ~1 every 7s, from 12 sources
+      vary: ['sourceIp', 'targetIp'],
+    },
+    {
+      technique: 'T1018',
+      category: 'network',
+      offsetSec: 2400,
+      label: 'Remote system discovery',
+      roles: ['sourceIp', 'targetHost'],
+      repeat: 16,
+      spreadSec: 150,
+      vary: ['sourceIp', 'targetHost'],
+    },
+    {
+      technique: 'T1135',
+      category: 'endpoint',
+      offsetSec: 2040,
+      label: 'Network share enumeration',
+      roles: ['sourceIp', 'targetHost'],
+      repeat: 12,
+      spreadSec: 120,
+      vary: ['sourceIp', 'targetHost'],
+    },
+    {
+      // Observed on endpoint rather than identity, and not arbitrarily: no
+      // identity product in the corpus covers both account enumeration and
+      // brute force (the product sets for T1087 and T1110 intersect at zero),
+      // so placing both on identity would force two different PAM vendors into
+      // one category — the exact tell the stack is meant to prevent. All 15
+      // endpoint products covering T1087 also cover T1135, so enumeration sits
+      // coherently beside the share sweep, which is also where a swarm working
+      // from a foothold would really be seen.
+      technique: 'T1087',
+      category: 'endpoint',
+      offsetSec: 1680,
+      label: 'Account enumeration from the foothold',
+      roles: ['actor', 'sourceIp'],
+      repeat: 20,
+      spreadSec: 140, // 20 accounts in 2m20s — no human types that fast
+      vary: ['actor', 'sourceIp'],
+    },
+    {
+      technique: 'T1110.003',
+      category: 'identity',
+      offsetSec: 1200,
+      label: 'Password spraying — one attempt per account, many accounts',
+      roles: ['actor', 'sourceIp'],
+      repeat: 20,
+      spreadSec: 300, // thin and slow per account, broad across accounts
+      vary: ['actor', 'sourceIp'],
+    },
+    {
+      technique: 'T1190',
+      category: 'web',
+      offsetSec: 600,
+      label: 'Exploit attempts against public-facing applications',
+      roles: ['sourceIp', 'uri'],
+      repeat: 18,
+      spreadSec: 240, // distinct payloads in rapid succession
+      vary: ['sourceIp', 'uri', 'process'],
+    },
+    {
+      technique: 'T1071.001',
+      category: 'web',
+      offsetSec: 120,
+      label: 'Beaconing over web protocols from a foothold',
+      roles: ['sourceHost', 'targetIp'],
+      repeat: 6,
+      spreadSec: 90,
+      vary: ['targetIp'],
+    },
+  ],
+}
+
+SCENARIOS.push(AGENT_SWARM)
+
 export function scenarioById(id: string): Scenario | undefined {
   return SCENARIOS.find((s) => s.id === id)
 }

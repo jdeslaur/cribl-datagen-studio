@@ -489,3 +489,55 @@ mean claiming a chain landed when half of it did not.
 New transports implement the `Transport` interface in
 [`src/engine/transport.ts`](src/engine/transport.ts); the shape most likely to
 need correcting is isolated behind that one boundary.
+
+## Detection test case: agent swarm
+
+`AGENT_SWARM` in [`src/scenarios.ts`](src/scenarios.ts) is a deliberately
+different *shape* of scenario. The signal is not a sequence of five distinctive
+events — it is **cardinality, rate and breadth**:
+
+| property | value |
+|---|---|
+| events | **116** across 7 steps |
+| window | 46 minutes, ending at the trigger |
+| distinct egress addresses | 13 |
+| distinct accounts touched | 20 |
+| distinct exploit payloads | 12 of 12 on the wire |
+| median gap between events | under 20s |
+
+A detection for this keys on distinct-source-count, distinct-target-count and
+events-per-minute, so **one event per step could never trigger it**. Hence the
+`repeat` / `spreadSec` / `vary` fields on a step: a burst emits N events across
+a tight window with chosen roles varying per event. Holding everything constant
+would emit the same event N times, which reads as a replay rather than a swarm.
+
+Behavioural signatures the chain encodes:
+
+- **breadth before depth** — all enumeration completes before the first exploit
+  attempt (asserted by test)
+- **thin spraying** — one attempt per account across 20 accounts, which is what
+  distinguishes spraying from brute force and dodges lockout thresholds
+- **machine pace** — 20 accounts enumerated in 2m20s
+- **immediate pivot** — recon to exploitation inside the hour
+
+### What the corpus cannot give you
+
+The obvious external-recon techniques — **T1595 Active Scanning, T1590 / T1592 /
+T1589 reconnaissance** — are not in the corpus at all. The mappings cover
+telemetry an enterprise can actually see, and pre-compromise scanning from the
+internet largely is not. So the chain starts where observability starts: at
+service and account enumeration.
+
+### One authoring constraint worth knowing
+
+Account enumeration (T1087) is placed on **endpoint**, not identity. Not
+arbitrary: no identity product in the corpus covers both T1087 and T1110 — the
+product sets intersect at **zero** — so putting both on identity would force two
+different PAM vendors into one category, the exact tell the stack is meant to
+prevent. All 15 endpoint products covering T1087 also cover T1135, so
+enumeration sits coherently beside the share sweep, which is also where a swarm
+working from a foothold would really be observed.
+
+Burst steps render as collapsible groups showing count, span and events/minute —
+116 stacked editors would be unusable, so the first three of each burst are
+shown and the rest expand on demand. Editing stays per-event.
