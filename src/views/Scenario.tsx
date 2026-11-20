@@ -24,6 +24,7 @@ import {
 } from '../engine/scenario'
 import type { Evaluation, ParserDef } from '../engine/types'
 import FirePanel from '../components/FirePanel'
+import Composer, { blankScenario, loadCustomScenarios, saveCustomScenarios } from '../components/Composer'
 
 const FILL_RX = /&lt;FILLME&gt;|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME|"placeholder"/g
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
@@ -251,6 +252,8 @@ export default function ScenarioView() {
   const [error, setError] = useState<string | null>(null)
   const [scenario, setScenario] = useState<Scenario>(SCENARIOS[0])
   const [entities, setEntities] = useState<EntityValues>(defaultEntities())
+  const [custom, setCustom] = useState<Scenario[]>(() => loadCustomScenarios())
+  const [composing, setComposing] = useState(false)
   const [run, setRun] = useState<ScenarioRun | null>(null)
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -337,7 +340,7 @@ export default function ScenarioView() {
       <section className="block">
         <h3>Scenario</h3>
         <div className="scenario-pick">
-          {SCENARIOS.map((s) => (
+          {[...SCENARIOS, ...custom].map((s) => (
             <button
               key={s.id}
               className={`scenario-card${s.id === scenario.id ? ' sel' : ''}`}
@@ -348,8 +351,51 @@ export default function ScenarioView() {
             </button>
           ))}
         </div>
-        <div className="note" style={{ marginTop: 12 }}>{scenario.description}</div>
+        {scenario.description && (
+          <div className="note" style={{ marginTop: 12 }}>{scenario.description}</div>
+        )}
+        <div className="controls" style={{ marginTop: 12 }}>
+          <button className="btn" onClick={() => setComposing(!composing)}>
+            {composing ? 'Hide composer' : 'Edit steps'}
+          </button>
+          <button className="btn" onClick={() => {
+            const b = blankScenario()
+            setScenario(b); setRun(null); setComposing(true)
+          }}>New scenario</button>
+          {custom.some((c) => c.id === scenario.id) && (
+            <button className="btn" onClick={() => {
+              const next = custom.filter((c) => c.id !== scenario.id)
+              setCustom(next); saveCustomScenarios(next)
+              setScenario(SCENARIOS[0]); setRun(null)
+            }}>Delete saved</button>
+          )}
+        </div>
       </section>
+
+      {composing && mitre && (
+        <Composer
+          mitre={mitre}
+          scenario={scenario}
+          onChange={(next) => { setScenario(next); setRun(null) }}
+          onSave={(next) => {
+            // Editing a built-in and saving forks it rather than shadowing it.
+            // The built-ins live in code and cannot be overwritten, and a
+            // duplicate id would collide on React keys, run ids and filenames.
+            const isBuiltIn = SCENARIOS.some((b) => b.id === next.id)
+            const saved = isBuiltIn
+              ? { ...next, id: `${next.id}-custom-${Date.now().toString(36)}` }
+              : next
+            // Replace by id so re-saving an already-custom scenario does not
+            // accumulate copies.
+            const list = [...custom.filter((c) => c.id !== saved.id), saved]
+            setCustom(list)
+            saveCustomScenarios(list)
+            // Follow the fork, so further edits apply to the copy.
+            if (isBuiltIn) setScenario(saved)
+          }}
+          onClose={() => setComposing(false)}
+        />
+      )}
 
       <section className="block">
         <h3>Entities — shared across every step</h3>

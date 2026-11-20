@@ -241,3 +241,50 @@ ul.plain li.err { color: var(--bad); }
 .burst-head .rate { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-left: auto; }
 .burst-sub { color: var(--dim); font-size: 11px; margin: 3px 0 10px; }
 .burst .step { margin-bottom: 8px; }
+
+/* --- composer --- */
+.composer label.full { display: flex; flex-direction: column; gap: 3px; margin-top: 9px; }
+.composer label.full span { color: var(--dim); font-size: 11px; }
+textarea.desc {
+  width: 100%; padding: 7px 9px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--bg); font-size: 12px; resize: vertical;
+}
+textarea.desc:focus { outline: none; border-color: var(--accent); }
+
+.steps-table { display: flex; flex-direction: column; gap: 10px; }
+.step-row {
+  border: 1px solid var(--line); border-left: 2px solid var(--accent);
+  border-radius: 6px; padding: 9px 11px; background: var(--panel);
+}
+.step-row.bad { border-left-color: var(--bad); }
+.row-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.row-head .idx {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  min-width: 18px; text-align: right;
+}
+.row-head input.lbl {
+  flex: 1; padding: 5px 8px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--bg); font-size: 12.5px;
+}
+.row-head input.lbl:focus { outline: none; border-color: var(--accent); }
+.row-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; }
+.row-fields label { display: flex; flex-direction: column; gap: 2px; }
+.row-fields span { color: var(--dim); font-size: 10px; }
+.row-fields input, .row-fields select {
+  padding: 5px 7px; border-radius: 4px; border: 1px solid var(--line);
+  background: var(--bg); font-family: var(--mono); font-size: 11px;
+}
+.row-fields input:disabled { opacity: 0.4; }
+.row-fields input:focus, .row-fields select:focus { outline: none; border-color: var(--accent); }
+.row-vary { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.row-vary .lab { color: var(--dim); font-size: 10px; margin-right: 3px; }
+.chip {
+  background: none; border: 1px solid var(--line); border-radius: 10px;
+  padding: 2px 8px; font-size: 10.5px; color: var(--muted); cursor: pointer;
+}
+.chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #07121a; }
+.chip:disabled { opacity: 0.35; cursor: default; }
+.row-status { margin-top: 7px; font-size: 11px; }
+.row-status .ok { color: var(--ok); }
+.row-status .bad { color: var(--bad); }

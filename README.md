@@ -541,3 +541,47 @@ working from a foothold would really be observed.
 Burst steps render as collapsible groups showing count, span and events/minute —
 116 stacked editors would be unusable, so the first three of each burst are
 shown and the rest expand on demand. Editing stays per-event.
+
+## Composing your own scenario
+
+**Edit steps** on any catalogue scenario, or **New scenario** for a blank one.
+Steps can be added, reordered, removed, given a burst size and told which entity
+roles vary per event.
+
+The composer's point is not the form — it is catching the two failure modes
+that are invisible until generate time, both of which were hit while authoring
+the built-in chains by hand:
+
+**An unresolvable pair.** A (technique, category) combination with nothing
+behind it yields a step that silently produces no events. The category picker
+shows live parser and product counts per category, and a dead end is named with
+the alternatives:
+
+> step 1 will produce nothing — no parser observes T1087 as print; available:
+> endpoint (41), identity (14), network (9)
+
+**An incoherent category.** Two steps in one category whose product sets do not
+intersect force the stack to draw from two vendors of the same type — the exact
+tell the stack exists to prevent. T1087 and T1110 share *zero* identity
+products, so that pairing cannot be made coherent however the planner is
+written:
+
+> identity is used by steps 1, 2, 3 but no single product observes all of them,
+> so the scenario will draw from two vendors of the same type. Dropping or
+> re-categorising steps 1, 2 would fix it.
+
+A step is named as the culprit when removing it would leave the rest coherent.
+If two steps are jointly responsible no single removal fixes it, and none is
+blamed.
+
+Offsets count backward from the trigger, so a well-ordered chain descends.
+Out-of-order offsets are flagged with a one-click re-space.
+
+### Saving
+
+**Save to this browser** keeps a scenario in `localStorage`. Editing a built-in
+and saving **forks** it to a new id rather than shadowing it — the built-ins
+live in code and cannot be overwritten, and a duplicate id would collide on
+React keys, run ids and filenames. **Export JSON** is the way to move a scenario
+between browsers, or to commit it alongside the built-ins in
+[`src/scenarios.ts`](src/scenarios.ts).
