@@ -2,11 +2,11 @@
   "name": "cribl-datagen-studio",
   "private": true,
   "version": "0.1.0",
-  "description": "Cribl App \u2014 reverse-engineer source logs from parser definitions and generate datagen sample files",
+  "description": "Cribl App — reverse-engineer source logs from parser definitions and generate datagen sample files",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "corpus": "python3 -I tools/export_corpus.py public/corpus",
+    "corpus": "python3 -I tools/export_corpus.py public/corpus && python3 -I tools/export_mitre.py public/corpus",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

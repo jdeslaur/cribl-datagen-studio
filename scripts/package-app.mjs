@@ -23,12 +23,16 @@ if (!existsSync(dist)) {
   process.exit(1)
 }
 
-const corpus = join(dist, 'corpus', 'index.json')
-if (!existsSync(corpus)) {
-  console.error(
-    'dist/corpus/index.json missing — run `npm run corpus` before building, or the\n' +
-      'packaged app will have no parser definitions to browse.',
-  )
+// Each view depends on a different generated artifact. Checking only the
+// index let a pack ship with Browse working and Attack Scenarios broken.
+const required = [
+  ['index.json', 'Browse and Reverse have no parser definitions'],
+  ['mitre.json', 'Attack Scenarios has no technique mappings'],
+]
+const missing = required.filter(([f]) => !existsSync(join(dist, 'corpus', f)))
+if (missing.length) {
+  for (const [f, effect] of missing) console.error(`dist/corpus/${f} missing — ${effect}.`)
+  console.error('Run `npm run corpus` then `npm run build` before packaging.')
   process.exit(1)
 }
 
