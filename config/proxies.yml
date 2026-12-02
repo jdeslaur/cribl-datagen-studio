@@ -18,12 +18,16 @@
 # is the attack chain. /event carries an explicit per-event `time`, so the
 # sequence survives; /raw would leave the receiving source to stamp arrival
 # time and collapse the whole chain to one instant.
+#
+# `headers` is a map of header-name -> value (not a list of {name, value}
+# pairs — this project's generic AGENTS.md documents the list form, but the
+# live platform's own validator rejects it with "headers should be object",
+# so that's what this follows).
 
 hec:
   baseUrl: https://CHANGE-ME.cribl.cloud:8088
   headers:
-    - name: Authorization
-      value: 'Splunk 00000000-0000-0000-0000-000000000000'
+    Authorization: 'Splunk 00000000-0000-0000-0000-000000000000'
 
 # To add another destination, declare it here and select it in the UI's
 # transport list. Only send the Cribl bearer token from the browser; upstream
