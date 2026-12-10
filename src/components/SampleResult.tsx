@@ -8,6 +8,7 @@
  * Drawing that line explicitly is what makes the sample safe to hand over.
  */
 import { useMemo } from 'react'
+import { Alert, Button, Pill, Table, Text, defineColumns } from '@capra/core'
 import type { Evaluation, ParserDef } from '../engine/types'
 import { EXTENSION, PLACEHOLDER } from '../engine/generate'
 import { FILL_TOKEN } from '../engine/synth'
@@ -16,20 +17,22 @@ import { isKnownField } from '../engine/fieldValues'
 const FILL_RX = /<FILLME>|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME/g
 
 function provenance(field: string, value: string, pinned: Record<string, string>, conditions: string[]) {
-  if (pinned[field] === value) return { label: 'recovered from Conditions', cls: 'recovered' }
+  if (pinned[field] === value) return { label: 'recovered from Conditions', appearance: 'success' as const }
   // A bare quoted condition such as `"Spam"` pins a value without naming its
   // key, so the match has to be made on the value itself.
   if (conditions.some((c) => c && c.trim().replace(/^"|"$/g, '') === value)) {
-    return { label: 'recovered from Conditions', cls: 'recovered' }
+    return { label: 'recovered from Conditions', appearance: 'success' as const }
   }
-  if (value.includes(FILL_TOKEN)) return { label: 'synthetic — replace', cls: 'replace' }
-  if (value === PLACEHOLDER) return { label: 'placeholder — replace', cls: 'replace' }
-  if (isKnownField(field)) return { label: 'generated (known field type)', cls: '' }
-  return { label: 'generated (structural)', cls: '' }
+  if (value.includes(FILL_TOKEN)) return { label: 'synthetic — replace', appearance: 'warning' as const }
+  if (value === PLACEHOLDER) return { label: 'placeholder — replace', appearance: 'warning' as const }
+  if (isKnownField(field)) return { label: 'generated (known field type)', appearance: 'default' as const }
+  return { label: 'generated (structural)', appearance: 'default' as const }
 }
 
 function Events({ lines }: { lines: string[] }) {
-  // Highlight filler so it reads as a placeholder, not as data.
+  // Highlight filler so it reads as a placeholder, not as data. No Capra
+  // component supports mark-highlighted, line-numbered log text, so this
+  // stays a native <pre> — styled with tokens, not a Capra component.
   const html = useMemo(
     () =>
       lines
@@ -49,7 +52,7 @@ function Events({ lines }: { lines: string[] }) {
         .join('\n'),
     [lines],
   )
-  return <pre className="events" dangerouslySetInnerHTML={{ __html: html }} />
+  return <pre className="events-log" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function download(name: string, text: string) {
@@ -120,6 +123,27 @@ export function buildNotes(def: ParserDef, samples: Evaluation[]): string {
   return L.join('\n')
 }
 
+interface FieldRow {
+  [key: string]: unknown
+  id: string
+  field: string
+  value: string
+  source: string
+  appearance: 'success' | 'warning' | 'default'
+}
+
+const fieldColumns = defineColumns<FieldRow>([
+  { id: 'field', label: 'Field' },
+  { id: 'value', label: 'Example value' },
+  {
+    id: 'source',
+    label: 'Where it came from',
+    render(_value, row) {
+      return <Pill appearance={row.appearance} variant={row.appearance === 'default' ? 'outline' : 'muted'}>{row.source}</Pill>
+    },
+  },
+])
+
 export default function SampleResult({ def, samples }: { def: ParserDef; samples: Evaluation[] }) {
   const first = samples[0]
   const lines = samples.map((s) => s.line)
@@ -129,127 +153,103 @@ export default function SampleResult({ def, samples }: { def: ParserDef; samples
   const ph = samples.reduce((n, s) => n + (s.line.split(`"${PLACEHOLDER}"`).length - 1), 0)
   const ext = EXTENSION[first.format]
 
+  const fieldRows: FieldRow[] = Object.keys(first.captures)
+    .sort()
+    .map((k) => {
+      const v = first.captures[k]
+      const p = provenance(k, v, first.pinned, def.conditions)
+      return {
+        id: k,
+        field: k,
+        value: v.length <= 90 ? v : `${v.slice(0, 87)}...`,
+        source: p.label,
+        appearance: p.appearance,
+      }
+    })
+
   return (
     <>
-      <div className="stats">
-        <div className={`stat ${first.missingConditions.length ? 'bad' : 'ok'}`}>
-          <div className="k">Conditions</div>
-          <div className="v">{condOk}/{def.conditions.length}</div>
-        </div>
-        <div className={`stat ${cov === 100 ? 'ok' : cov >= 80 ? 'warn' : 'bad'}`}>
-          <div className="k">Field regexes</div>
-          <div className="v">{first.nMatched}/{first.nFields}</div>
-        </div>
+      <div className="pill-row">
+        <Pill appearance={first.missingConditions.length ? 'danger' : 'success'}>
+          {`Conditions ${condOk}/${def.conditions.length}`}
+        </Pill>
+        <Pill appearance={cov === 100 ? 'success' : cov >= 80 ? 'warning' : 'danger'}>
+          {`Fields ${first.nMatched}/${first.nFields}`}
+        </Pill>
         {first.jsonValid !== null && (
-          <div className={`stat ${first.jsonValid ? 'ok' : 'bad'}`}>
-            <div className="k">JSON</div>
-            <div className="v">{first.jsonValid ? 'valid' : 'broken'}</div>
-          </div>
+          <Pill appearance={first.jsonValid ? 'success' : 'danger'}>{`JSON ${first.jsonValid ? 'valid' : 'broken'}`}</Pill>
         )}
-        <div className="stat">
-          <div className="k">Events</div>
-          <div className="v">{samples.length}</div>
-        </div>
-        <div className="stat">
-          <div className="k">Format</div>
-          <div className="v" style={{ fontSize: 13 }}>{first.format}</div>
-        </div>
-        {(fill > 0 || ph > 0) && (
-          <div className="stat warn">
-            <div className="k">To fix by hand</div>
-            <div className="v" style={{ fontSize: 13 }}>{fill + ph} tokens</div>
-          </div>
-        )}
+        <Pill appearance="default">{`Events ${samples.length}`}</Pill>
+        <Pill appearance="default" variant="outline">{first.format}</Pill>
+        {(fill > 0 || ph > 0) && <Pill appearance="warning">{`To fix: ${fill + ph} tokens`}</Pill>}
       </div>
 
-      <div className="controls">
-        <button className="btn primary" onClick={() => download(def.name + ext, lines.join('\n') + '\n')}>
-          Download {def.name}{ext}
-        </button>
-        <button className="btn" onClick={() => download(`${def.name}.NOTES.md`, buildNotes(def, samples))}>
+      <div className="btn-row">
+        <Button variant="primary" onClick={() => download(def.name + ext, lines.join('\n') + '\n')}>
+          {`Download ${def.name}${ext}`}
+        </Button>
+        <Button variant="secondary" onClick={() => download(`${def.name}.NOTES.md`, buildNotes(def, samples))}>
           Download NOTES.md
-        </button>
-        <button className="btn" onClick={() => void navigator.clipboard?.writeText(lines.join('\n'))}>
+        </Button>
+        <Button variant="secondary" onClick={() => void navigator.clipboard?.writeText(lines.join('\n'))}>
           Copy events
-        </button>
+        </Button>
       </div>
 
       {first.missingConditions.length > 0 && (
-        <div className="note warn" style={{ marginBottom: 16 }}>
-          <strong>{first.missingConditions.length} condition(s) unsatisfied.</strong> This
-          definition requires substrings that could not be placed without breaking the
-          format, so the parser will not match these events:{' '}
-          <code>{first.missingConditions.join('  ')}</code>
-        </div>
+        <Alert appearance="danger" title={`${first.missingConditions.length} condition(s) unsatisfied`}>
+          This definition requires substrings that could not be placed without breaking the
+          format, so the parser will not match these events: <code>{first.missingConditions.join('  ')}</code>
+        </Alert>
       )}
 
       <section className="block">
-        <h3>Generated events — one per line, native format</h3>
+        <Text as="h3" variant="heading" FORCE__className="text-block">Generated events — one per line, native format</Text>
         <Events lines={lines} />
       </section>
 
       <section className="block">
-        <h3>Fields this parser extracts ({Object.keys(first.captures).length})</h3>
-        <table className="fields">
-          <thead>
-            <tr><th>Field</th><th>Example value</th><th>Where it came from</th></tr>
-          </thead>
-          <tbody>
-            {Object.keys(first.captures).sort().map((k) => {
-              const v = first.captures[k]
-              const p = provenance(k, v, first.pinned, def.conditions)
-              return (
-                <tr key={k}>
-                  <td className="k">{k}</td>
-                  <td className="v">{v.length <= 90 ? v : `${v.slice(0, 87)}...`}</td>
-                  <td className={`src ${p.cls}`}>{p.label}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <Text as="h3" variant="heading" FORCE__className="text-block">Fields this parser extracts ({fieldRows.length})</Text>
+        <Table columns={fieldColumns} visibleColumns={['field', 'value', 'source']} items={fieldRows} density="compact" />
       </section>
 
       {(fill > 0 || ph > 0) && (
         <section className="block">
-          <h3>Needs a human</h3>
-          <div className="note warn">
+          <Text as="h3" variant="heading" FORCE__className="text-block">Needs a human</Text>
+          <Alert appearance="warning">
             A capture group states that <em>something</em> occupies a position, never what
             it was, so the highlighted tokens cannot be recovered from the definition and
             are safe to overwrite — the surrounding structure is what matters.
             {fill > 0 && (
-              <div style={{ marginTop: 8 }}>
+              <div className="stack-sm">
                 <code>{FILL_TOKEN}</code> — {fill} total, {Math.round(fill / samples.length)} per
                 event. Wrapped in whatever delimiter the surrounding character class allows,
                 so its boundaries are always visible.
               </div>
             )}
             {ph > 0 && (
-              <div style={{ marginTop: 8 }}>
+              <div className="stack-sm">
                 <code>"{PLACEHOLDER}"</code> — {ph} total, {Math.round(ph / samples.length)} per
                 event. Keys named only in <code>Conditions</code>; the key is right, the value
                 was never revealed.
               </div>
             )}
-          </div>
+          </Alert>
         </section>
       )}
 
       <section className="block">
-        <h3>Do not change — Conditions ({def.conditions.length})</h3>
-        <ul className="plain">
-          {def.conditions.filter(Boolean).map((c, i) => <li key={i}>{c}</li>)}
+        <Text as="h3" variant="heading" FORCE__className="text-block">Do not change — Conditions ({def.conditions.length})</Text>
+        <ul className="plain-list">
+          {def.conditions.filter(Boolean).map((c, i) => <li key={i}><Text as="code" variant="code">{c}</Text></li>)}
         </ul>
       </section>
 
       {first.unevaluable.length > 0 && (
         <section className="block">
-          <h3>Patterns excluded from scoring ({first.unevaluable.length})</h3>
-          <div className="note">
-            These could not be evaluated at all, so they are left out of the coverage
-            denominator rather than counted as misses.
-          </div>
-          <ul className="plain" style={{ marginTop: 8 }}>
+          <Text as="h3" variant="heading" FORCE__className="text-block">Patterns excluded from scoring ({first.unevaluable.length})</Text>
+          <Text>These could not be evaluated at all, so they are left out of the coverage denominator rather than counted as misses.</Text>
+          <ul className="plain-list">
             {first.unevaluable.slice(0, 8).map((u, i) => (
               <li key={i}>[{u.reason}] {u.pattern.slice(0, 120)}</li>
             ))}

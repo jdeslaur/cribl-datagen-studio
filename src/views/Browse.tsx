@@ -1,5 +1,6 @@
 /** Browse the corpus: search a parser, generate samples, download the file. */
 import { useEffect, useMemo, useState } from 'react'
+import { Alert, Button, EmptyState, NumberField, Spinner, Text, TextField } from '@capra/core'
 import { loadIndex, loadParser } from '../corpus'
 import { buildSamples } from '../engine/generate'
 import type { CorpusIndex, CorpusIndexRow, Evaluation, ParserDef } from '../engine/types'
@@ -65,7 +66,7 @@ export default function Browse() {
     }, 0)
   }
 
-  if (error) return <div className="content"><div className="err">Failed: {error}</div></div>
+  if (error) return <Alert appearance="danger" title="Failed to load">{error}</Alert>
 
   let grouped: { label: string; rows: CorpusIndexRow[] }[] = []
   if (hits.length) {
@@ -79,37 +80,38 @@ export default function Browse() {
   }
 
   return (
-    <>
+    <div className="split-layout">
       <aside className="sidebar">
-        <div className="search">
-          <input
-            type="search"
-            placeholder="Search parsers, vendors, data types…"
+        <div className="sidebar-search">
+          <TextField
+            label="Search corpus"
+            labelTrailingSlot={undefined}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
+            helperText={
+              index
+                ? `${index.parsers.length.toLocaleString()} parsers · ${index.vendors.length} vendors` +
+                  (hits.length >= 400 ? ' · showing first 400' : '')
+                : 'Loading corpus index…'
+            }
           />
-          <div className="hint">
-            {index
-              ? `${index.parsers.length.toLocaleString()} parsers · ${index.vendors.length} vendors` +
-                (hits.length >= 400 ? ' · showing first 400' : '')
-              : 'Loading corpus index…'}
-          </div>
         </div>
-        <div className="list">
+        <div className="sidebar-list">
           {grouped.map((g) => (
             <div key={g.label}>
-              <div className="group">{g.label}</div>
+              <Text as="div" variant="metric" FORCE__className="sidebar-group">{g.label}</Text>
               {g.rows.map((r) => (
                 <button
                   key={`${r.vendor}/${r.name}`}
-                  className="row"
+                  type="button"
+                  className="sidebar-row"
                   aria-selected={selected?.name === r.name && selected?.vendor === r.vendor}
                   onClick={() => void pick(r)}
                 >
-                  <div className="nm">{r.name}</div>
-                  <div className="meta">
+                  <Text as="div" variant="code" FORCE__className="sidebar-row-name">{r.name}</Text>
+                  <Text as="div" FORCE__className="sidebar-row-meta">
                     {r.product} · {r.dataType || 'no data type'} · {r.nFields}f/{r.nConditions}c
-                  </div>
+                  </Text>
                 </button>
               ))}
             </div>
@@ -117,50 +119,37 @@ export default function Browse() {
         </div>
       </aside>
 
-      <div className="content">
+      <div className="detail-pane">
         {!def && !busy && (
-          <div className="empty">
-            <p>Pick a parser on the left to reverse-engineer the log it was written for.</p>
-            <p>
-              Generation runs entirely in this browser — nothing is sent anywhere. Each
-              generated event is checked back against the definition's own patterns, so
-              the verification numbers are measured, not claimed.
-            </p>
-          </div>
+          <EmptyState
+            title="Pick a parser to get started"
+            description="Choose a parser on the left to reverse-engineer the log it was written for. Generation runs entirely in this browser — nothing is sent anywhere. Each generated event is checked back against the definition's own patterns, so the verification numbers are measured, not claimed."
+          />
         )}
-        {busy && <div className="spinner">Generating…</div>}
+        {busy && <Spinner size="lg" aria-label="Generating" />}
         {def && samples && !busy && (
           <>
-            <h2 className="title">{def.name}</h2>
-            <div className="subtitle">
+            <Text as="h2" variant="heading" FORCE__className="text-block">{def.name}</Text>
+            <Text FORCE__className="detail-subtitle">
               {def.vendor} / {def.product} · data type <code>{def.dataType}</code>
               {def.lms ? ` · via ${def.lms}` : ''}
-            </div>
-            <div className="controls">
-              <label>
-                events
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={count}
-                  onChange={(e) => setCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-                />
-              </label>
-              <button className="btn" onClick={regenerate} disabled={busy}>Regenerate</button>
+            </Text>
+            <div className="toolbar">
+              <NumberField label="Events" value={count} min={1} max={50} onChange={(v) => setCount(v ?? 1)} />
+              <Button variant="secondary" disabled={busy} onClick={regenerate}>Regenerate</Button>
             </div>
             {samples.length < count && (
-              <div className="note" style={{ marginBottom: 16 }}>
+              <Alert appearance="info">
                 Only {samples.length} distinct event{samples.length === 1 ? '' : 's'} available.
                 This definition has no field whose value can vary between samples, so further
                 variants render identically — padding with duplicates would misrepresent the
                 variety available.
-              </div>
+              </Alert>
             )}
             <SampleResult def={def} samples={samples} />
           </>
         )}
       </div>
-    </>
+    </div>
   )
 }

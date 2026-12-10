@@ -9,6 +9,7 @@
  * generation time.
  */
 import { useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Collapse, Pill, Spinner, Table, Text, TextArea, TextField, defineColumns } from '@capra/core'
 import { loadIndex, loadVendor } from '../corpus'
 import { SCENARIOS } from '../scenarios'
 import { verifyLine } from '../engine/generate'
@@ -26,7 +27,6 @@ import type { Evaluation, ParserDef } from '../engine/types'
 import FirePanel from '../components/FirePanel'
 import Composer, { blankScenario, loadCustomScenarios, saveCustomScenarios } from '../components/Composer'
 
-const FILL_RX = /&lt;FILLME&gt;|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME|"placeholder"/g
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
 
 /** Consecutive events sharing a step object are one burst. */
@@ -54,6 +54,28 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url)
 }
 
+interface CaptureRow {
+  [key: string]: unknown
+  id: string
+  field: string
+  value: string
+}
+const captureColumns = defineColumns<CaptureRow>([
+  { id: 'field', label: 'Field' },
+  { id: 'value', label: 'Value' },
+])
+
+interface StackRow {
+  [key: string]: unknown
+  id: string
+  category: string
+  product: string
+}
+const stackColumns = defineColumns<StackRow>([
+  { id: 'category', label: 'Category' },
+  { id: 'product', label: 'Product' },
+])
+
 /** One event: editable, re-verified on every keystroke. */
 function EventCard({
   event,
@@ -78,13 +100,13 @@ function EventCard({
 
   if (!def || !live) {
     return (
-      <div className="step unresolved">
+      <div className="step-card unresolved">
         <div className="step-head">
-          <span className="tech">{event.step.technique}</span>
-          <span className="label">{event.step.label}</span>
-          <span className="cat">{event.category}</span>
+          <Text as="span" variant="code">{event.step.technique}</Text>
+          <Text as="span">{event.step.label}</Text>
+          <Pill appearance="default" variant="outline">{event.category}</Pill>
         </div>
-        <div className="err">{event.unresolved}</div>
+        <Alert appearance="danger">{event.unresolved}</Alert>
       </div>
     )
   }
@@ -105,83 +127,66 @@ function EventCard({
   const broken = live.missingConditions.length > 0
   const cov = live.nFields ? Math.round((100 * live.nMatched) / live.nFields) : 0
   const time = new Date(event.atMs).toISOString().replace('T', ' ').slice(0, 19)
+  const captureRows: CaptureRow[] = Object.keys(live.captures)
+    .sort()
+    .map((k) => ({ id: k, field: k, value: live.captures[k].slice(0, 110) }))
 
   return (
-    <div className={`step${broken ? ' broken' : ''}`}>
+    <div className={`step-card${broken ? ' broken' : ''}`}>
       <div className="step-head">
-        <span className="t">{time}</span>
-        <span className="tech">{event.step.technique}</span>
-        <span className="label">{event.step.label}</span>
-        <span className="cat">{event.category}</span>
-        {edited && <span className="badge">edited</span>}
+        <Text as="span" variant="code">{time}</Text>
+        <Text as="span" variant="code">{event.step.technique}</Text>
+        <Text as="span">{event.step.label}</Text>
+        <Pill appearance="default" variant="outline">{event.category}</Pill>
+        {edited && <Pill appearance="warning" variant="muted">edited</Pill>}
       </div>
-      <div className="step-sub">
+      <Text FORCE__className="step-sub">
         {event.product} · <code>{def.name}</code>
-        {event.stackDeviation && (
-          <span className="deviation"> · off-stack: {event.stackDeviation}</span>
-        )}
-      </div>
+        {event.stackDeviation && <> · off-stack: {event.stackDeviation}</>}
+      </Text>
 
-      <textarea
-        className={`event-edit${broken ? ' broken' : ''}`}
-        spellCheck={false}
+      <TextArea
+        label={`Event text for ${def.name}`}
+        labelTrailingSlot={undefined}
         value={line}
-        rows={Math.min(6, Math.ceil(line.length / 110) + 1)}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
+        autoSize={{ minRows: 2, maxRows: 8 }}
       />
 
       <div className="step-stats">
-        <span className={broken ? 'bad' : 'ok'}>conditions {condOk}/{condTotal}</span>
-        <span className={cov === 100 ? 'ok' : cov >= 60 ? 'warn' : 'bad'}>
-          fields {live.nMatched}/{live.nFields} ({cov}%)
-        </span>
+        <Pill appearance={broken ? 'danger' : 'success'} variant="muted">{`conditions ${condOk}/${condTotal}`}</Pill>
+        <Pill appearance={cov === 100 ? 'success' : cov >= 60 ? 'warning' : 'danger'} variant="muted">
+          {`fields ${live.nMatched}/${live.nFields} (${cov}%)`}
+        </Pill>
         {live.jsonValid !== null && (
-          <span className={live.jsonValid ? 'ok' : 'bad'}>
-            json {live.jsonValid ? 'valid' : 'broken'}
-          </span>
+          <Pill appearance={live.jsonValid ? 'success' : 'danger'} variant="muted">
+            {`json ${live.jsonValid ? 'valid' : 'broken'}`}
+          </Pill>
         )}
-        {stillPinned.length > 0 && (
-          <span className="ok">pinned {stillPinned.join(', ')}</span>
-        )}
+        {stillPinned.length > 0 && <Pill appearance="success" variant="outline">{`pinned ${stillPinned.join(', ')}`}</Pill>}
         {lostPins.length > 0 && (
-          <span className="bad" title="These entities were pinned at generation time but are no longer present in the edited text">
-            pin lost {lostPins.join(', ')}
-          </span>
+          <Pill appearance="danger" variant="outline">{`pin lost ${lostPins.join(', ')}`}</Pill>
         )}
         {event.entities && event.entities.unapplied.length > 0 && (
-          <span className="dim" title="No capture group in this parser belongs to these roles, so the pin was never consulted">
-            not applicable {event.entities.unapplied.join(', ')}
-          </span>
+          <Pill appearance="default" variant="outline">{`not applicable ${event.entities.unapplied.join(', ')}`}</Pill>
         )}
-        <button className="link" onClick={() => setOpen(!open)}>
-          {open ? 'hide' : 'show'} extracted fields
-        </button>
+        <Button variant="secondary" size="sm" onClick={() => setOpen(!open)}>
+          {`${open ? 'hide' : 'show'} extracted fields`}
+        </Button>
       </div>
 
       {broken && (
-        <div className="note warn">
+        <Alert appearance="danger">
           This edit removed {live.missingConditions.length} required substring
           {live.missingConditions.length > 1 ? 's' : ''} — the parser will no longer match
           this event: <code>{live.missingConditions.join('  ')}</code>
-        </div>
+        </Alert>
       )}
 
-      {open && (
-        <table className="fields compact">
-          <tbody>
-            {Object.keys(live.captures).sort().map((k) => (
-              <tr key={k}>
-                <td className="k">{k}</td>
-                <td className="v">{live.captures[k].slice(0, 110)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {open && <Table columns={captureColumns} visibleColumns={['field', 'value']} items={captureRows} density="tight" />}
     </div>
   )
 }
-
 
 /**
  * A burst step rendered as one group rather than N cards.
@@ -212,22 +217,19 @@ function StepGroup({
   const perMin = spanSec > 0 ? (events.length / (spanSec / 60)).toFixed(1) : '∞'
   const editedHere = events.filter((e, k) => lines[firstIndex + k] !== e.line).length
 
+  const title = `${events.length}× ${step.technique} — ${step.label} (${step.category}, ${spanSec}s, ${perMin}/min)`
+
   return (
-    <div className="burst">
-      <div className="burst-head">
-        <span className="n">{events.length}×</span>
-        <span className="tech">{step.technique}</span>
-        <span className="label">{step.label}</span>
-        <span className="cat">{step.category}</span>
-        <span className="rate">
-          {spanSec}s · {perMin}/min
-        </span>
-        {editedHere > 0 && <span className="badge">{editedHere} edited</span>}
-      </div>
-      <div className="burst-sub">
+    <Collapse
+      title={title}
+      headingLevel={4}
+      defaultExpanded
+      headerTrailingContentSlot={editedHere > 0 ? <Pill appearance="warning" variant="muted">{`${editedHere} edited`}</Pill> : undefined}
+    >
+      <Text FORCE__className="step-sub">
         {events[0].product} · <code>{events[0].def?.name}</code>
         {step.vary?.length ? ` · varying ${step.vary.join(', ')}` : ''}
-      </div>
+      </Text>
       {shown.map((e, k) => (
         <EventCard
           key={firstIndex + k}
@@ -239,11 +241,11 @@ function StepGroup({
         />
       ))}
       {events.length > PREVIEW && (
-        <button className="btn" onClick={() => setExpanded(!expanded)}>
+        <Button variant="secondary" onClick={() => setExpanded(!expanded)}>
           {expanded ? `Collapse to ${PREVIEW}` : `Show all ${events.length} events`}
-        </button>
+        </Button>
       )}
-    </div>
+    </Collapse>
   )
 }
 
@@ -252,7 +254,7 @@ export default function ScenarioView() {
   const [error, setError] = useState<string | null>(null)
   const [scenario, setScenario] = useState<Scenario>(SCENARIOS[0])
   const [entities, setEntities] = useState<EntityValues>(defaultEntities())
-  const [custom, setCustom] = useState<Scenario[]>(() => loadCustomScenarios())
+  const [custom, setCustom] = useState<Scenario[]>([])
   const [composing, setComposing] = useState(false)
   const [run, setRun] = useState<ScenarioRun | null>(null)
   const [lines, setLines] = useState<string[]>([])
@@ -263,6 +265,7 @@ export default function ScenarioView() {
     fetch(base)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`mitre.json: HTTP ${r.status}`))))
       .then(setMitre, (e: Error) => setError(e.message))
+    loadCustomScenarios().then(setCustom, () => undefined)
   }, [])
 
   async function generate(s: Scenario, ents: EntityValues) {
@@ -324,50 +327,55 @@ export default function ScenarioView() {
     }
   }
 
+  const stackRows: StackRow[] = run
+    ? Object.entries(run.stack).map(([category, product]) => ({ id: category, category, product }))
+    : []
+
   if (error && !mitre) {
-    return <div className="content"><div className="err">Failed to load technique mappings: {error}</div></div>
+    return <Alert appearance="danger" title="Failed to load technique mappings">{error}</Alert>
   }
 
   return (
-    <div className="content" style={{ maxWidth: 1180 }}>
-      <h2 className="title" style={{ fontFamily: 'var(--sans)' }}>Attack scenarios</h2>
-      <div className="subtitle">
+    <div className="page-wide">
+      <Text as="h2" variant="heading" FORCE__className="text-block">Attack scenarios</Text>
+      <Text FORCE__className="text-block">
         A chain of MITRE techniques resolved against the corpus into real parsers, sharing
         one cast of entities and one timeline ending now. Review and edit before export —
         every change is re-checked against that event's own parser.
-      </div>
+      </Text>
 
       <section className="block">
-        <h3>Scenario</h3>
-        <div className="scenario-pick">
+        <Text as="h3" variant="heading" FORCE__className="text-block">Scenario</Text>
+        <div className="scenario-grid">
           {[...SCENARIOS, ...custom].map((s) => (
             <button
               key={s.id}
+              type="button"
               className={`scenario-card${s.id === scenario.id ? ' sel' : ''}`}
               onClick={() => { setScenario(s); setRun(null) }}
             >
-              <div className="nm">{s.name}</div>
-              <div className="meta">{s.steps.length} steps · {s.steps.map((x) => x.category).filter((c, i, a) => a.indexOf(c) === i).join(', ')}</div>
+              <Text as="div" variant="body">{s.name}</Text>
+              <Text as="div" FORCE__className="scenario-card-meta">
+                {s.steps.length} steps · {s.steps.map((x) => x.category).filter((c, i, a) => a.indexOf(c) === i).join(', ')}
+              </Text>
             </button>
           ))}
         </div>
-        {scenario.description && (
-          <div className="note" style={{ marginTop: 12 }}>{scenario.description}</div>
-        )}
-        <div className="controls" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => setComposing(!composing)}>
+        {scenario.description && <Alert appearance="info">{scenario.description}</Alert>}
+        <div className="toolbar">
+          <Button variant="secondary" onClick={() => setComposing(!composing)}>
             {composing ? 'Hide composer' : 'Edit steps'}
-          </button>
-          <button className="btn" onClick={() => {
+          </Button>
+          <Button variant="secondary" onClick={() => {
             const b = blankScenario()
             setScenario(b); setRun(null); setComposing(true)
-          }}>New scenario</button>
+          }}>New scenario</Button>
           {custom.some((c) => c.id === scenario.id) && (
-            <button className="btn" onClick={() => {
+            <Button variant="secondary" onClick={() => {
               const next = custom.filter((c) => c.id !== scenario.id)
-              setCustom(next); saveCustomScenarios(next)
+              setCustom(next); void saveCustomScenarios(next)
               setScenario(SCENARIOS[0]); setRun(null)
-            }}>Delete saved</button>
+            }}>Delete saved</Button>
           )}
         </div>
       </section>
@@ -389,7 +397,7 @@ export default function ScenarioView() {
             // accumulate copies.
             const list = [...custom.filter((c) => c.id !== saved.id), saved]
             setCustom(list)
-            saveCustomScenarios(list)
+            void saveCustomScenarios(list)
             // Follow the fork, so further edits apply to the copy.
             if (isBuiltIn) setScenario(saved)
           }}
@@ -398,66 +406,59 @@ export default function ScenarioView() {
       )}
 
       <section className="block">
-        <h3>Entities — shared across every step</h3>
+        <Text as="h3" variant="heading" FORCE__className="text-block">Entities — shared across every step</Text>
         <div className="entity-grid">
           {ROLES.map((role) => (
-            <label key={role}>
-              <span>{role}</span>
-              <input
-                value={entities[role] ?? ''}
-                placeholder="(not pinned)"
-                onChange={(e) => setEntities({ ...entities, [role]: e.target.value || undefined })}
-              />
-            </label>
+            <TextField
+              key={role}
+              label={role}
+              labelTrailingSlot={undefined}
+              value={entities[role] ?? ''}
+              onChange={(v) => setEntities({ ...entities, [role]: v || undefined })}
+            />
           ))}
         </div>
-        <div className="controls" style={{ marginTop: 12 }}>
-          <button className="btn primary" disabled={busy || !mitre} onClick={() => void generate(scenario, entities)}>
+        <div className="toolbar">
+          <Button variant="primary" disabled={busy || !mitre} onClick={() => void generate(scenario, entities)}>
             {busy ? 'Resolving…' : run ? 'Regenerate' : 'Generate scenario'}
-          </button>
-          <button className="btn" onClick={() => setEntities(defaultEntities(Math.floor(Math.random() * 4)))}>
+          </Button>
+          <Button variant="secondary" onClick={() => setEntities(defaultEntities(Math.floor(Math.random() * 4)))}>
             Shuffle entities
-          </button>
+          </Button>
         </div>
-        {error && <div className="err" style={{ marginTop: 10 }}>{error}</div>}
+        {error && <Alert appearance="danger">{error}</Alert>}
       </section>
 
       {run && (
         <>
           <section className="block">
-            <h3>Resolved stack — one product per category</h3>
-            <table className="fields">
-              <tbody>
-                {Object.entries(run.stack).map(([cat, product]) => (
-                  <tr key={cat}><td className="k">{cat}</td><td className="v">{product}</td></tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="note" style={{ marginTop: 10 }}>
+            <Text as="h3" variant="heading" FORCE__className="text-block">Resolved stack — one product per category</Text>
+            <Table columns={stackColumns} visibleColumns={['category', 'product']} items={stackRows} density="compact" />
+            <Text FORCE__className="text-block">
               Steps sharing a category resolve to the same product, so the stream reads as
               one estate rather than a parade of vendors. Chosen by how many of the
               scenario's steps a product can cover, then by how thoroughly the corpus
               models it.
-            </div>
+            </Text>
           </section>
 
           <FirePanel scenarioId={run.scenario.id} events={run.events} lines={lines} />
 
           <section className="block">
-            <h3>
+            <Text as="h3" variant="heading" FORCE__className="text-block">
               Timeline — {ordered.length} event{ordered.length === 1 ? '' : 's'}
               {editedCount > 0 && ` · ${editedCount} edited`}
-            </h3>
-            <div className="controls" style={{ marginBottom: 14 }}>
-              <button className="btn primary" onClick={exportMerged}>Download merged .log</button>
-              <button className="btn" onClick={exportPerSource}>Download per source</button>
-              <button className="btn" onClick={() => void navigator.clipboard?.writeText(
+            </Text>
+            <div className="toolbar">
+              <Button variant="primary" onClick={exportMerged}>Download merged .log</Button>
+              <Button variant="secondary" onClick={exportPerSource}>Download per source</Button>
+              <Button variant="secondary" onClick={() => void navigator.clipboard?.writeText(
                 run.events.map((_e, i) => lines[i]).filter(Boolean).join('\n'),
-              )}>Copy events</button>
+              )}>Copy events</Button>
               {editedCount > 0 && (
-                <button className="btn" onClick={() => setLines(run.events.map((e) => e.line))}>
+                <Button variant="secondary" onClick={() => setLines(run.events.map((e) => e.line))}>
                   Revert edits
-                </button>
+                </Button>
               )}
             </div>
             {groupByStep(run.events).map((g) =>
@@ -484,8 +485,7 @@ export default function ScenarioView() {
           </section>
         </>
       )}
+      {busy && !run && <Spinner size="lg" aria-label="Resolving scenario" />}
     </div>
   )
 }
-
-export { FILL_RX }

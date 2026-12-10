@@ -7,6 +7,7 @@
  * hit while authoring the built-in chains by hand.
  */
 import { useMemo, useState } from 'react'
+import { Alert, Button, NumberField, SelectField, Text, TextArea, TextField } from '@capra/core'
 import {
   allCategories,
   reviewScenario,
@@ -15,25 +16,41 @@ import {
   techniqueOptions,
 } from '../engine/compose'
 import { ROLE_FIELDS, type EntityRole } from '../engine/entities'
+import { kvUrl } from '../cribl'
 import type { MitreIndex, Scenario, ScenarioStep } from '../engine/scenario'
 
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
-const STORAGE_KEY = 'datagen-studio.custom-scenarios'
+const KV_KEY = 'custom-scenarios'
 
-export function loadCustomScenarios(): Scenario[] {
+/**
+ * This app's own KV store, not browser storage. Browser storage
+ * (localStorage/sessionStorage/IndexedDB/cookies) is explicitly disallowed
+ * for app data on this platform: this app runs in a sandboxed iframe where
+ * such storage can be partitioned or cleared, and it is never shared across
+ * devices or sessions. Saved scenarios genuinely need to persist, so they
+ * belong in the KV store.
+ */
+export async function loadCustomScenarios(): Promise<Scenario[]> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as Scenario[]) : []
+    const res = await fetch(kvUrl(KV_KEY))
+    if (res.status === 404) return []
+    if (!res.ok) throw new Error(`kvstore GET: HTTP ${res.status}`)
+    const value = (await res.json()) as Scenario[] | null
+    return Array.isArray(value) ? value : []
   } catch {
     return []
   }
 }
 
-export function saveCustomScenarios(list: Scenario[]): void {
+export async function saveCustomScenarios(list: Scenario[]): Promise<void> {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    await fetch(kvUrl(KV_KEY), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(list),
+    })
   } catch {
-    /* storage may be unavailable; the export button is the fallback */
+    /* KV store may be unreachable outside the platform; Export JSON is the fallback */
   }
 }
 
@@ -136,37 +153,32 @@ export default function Composer({
 
   return (
     <section className="block composer">
-      <h3>Compose steps</h3>
+      <Text as="h3" variant="heading" FORCE__className="text-block">Compose steps</Text>
 
-      <div className="fire-grid" style={{ marginBottom: 14 }}>
-        <label>
-          <span>name</span>
-          <input value={scenario.name} onChange={(e) => onChange({ ...scenario, name: e.target.value })} />
-        </label>
-        <label>
-          <span>id (used for filenames and run ids)</span>
-          <input value={scenario.id} onChange={(e) => onChange({ ...scenario, id: e.target.value })} />
-        </label>
-      </div>
-      <label className="full">
-        <span>description</span>
-        <textarea
-          className="desc"
-          rows={2}
-          value={scenario.description}
-          onChange={(e) => onChange({ ...scenario, description: e.target.value })}
+      <div className="fire-grid">
+        <TextField label="Name" value={scenario.name} onChange={(v) => onChange({ ...scenario, name: v })} />
+        <TextField
+          label="Id (used for filenames and run ids)"
+          value={scenario.id}
+          onChange={(v) => onChange({ ...scenario, id: v })}
         />
-      </label>
+      </div>
+      <TextArea
+        label="Description"
+        value={scenario.description}
+        onChange={(v) => onChange({ ...scenario, description: v })}
+        autoSize={{ minRows: 2, maxRows: 4 }}
+      />
 
       {(review.infeasible.length > 0 || review.incoherent.length > 0 || review.disordered) && (
-        <div className="note warn" style={{ margin: '14px 0' }}>
+        <Alert appearance="warning" title="Review before generating">
           {review.infeasible.map((p) => (
             <div key={p.index}>
               <strong>step {p.index + 1}</strong> will produce nothing — {p.message}
             </div>
           ))}
           {review.incoherent.map((c) => (
-            <div key={c.category} style={{ marginTop: 6 }}>
+            <div key={c.category} className="stack-sm">
               <strong>{c.category}</strong> is used by steps{' '}
               {c.stepIndexes.map((i) => i + 1).join(', ')} but <strong>no single product
               observes all of them</strong>, so the scenario will draw from two vendors of
@@ -178,85 +190,87 @@ export default function Composer({
             </div>
           ))}
           {review.disordered && (
-            <div style={{ marginTop: 6 }}>
-              Offsets are not in descending order, so the chain does not run forward in
-              time. <button className="link" onClick={normalizeOffsets}>Re-space evenly</button>
+            <div className="stack-sm">
+              Offsets are not in descending order, so the chain does not run forward in time.{' '}
+              <Button variant="secondary" size="sm" onClick={normalizeOffsets}>Re-space evenly</Button>
             </div>
           )}
-        </div>
+        </Alert>
       )}
 
-      <div className="steps-table">
+      <div className="steps-stack">
         {scenario.steps.map((s, i) => {
           const f = stepFeasibility(mitre, s)
           const cov = techniqueCoverage(mitre, s.technique)
+          // Categories that can observe this technique come first, with their
+          // parser counts, so a dead end is visible before it is picked.
+          const categoryItems = [
+            ...cov.map((c) => ({ id: c.category, label: `${c.category} — ${c.parsers} parsers, ${c.products} products` })),
+            ...categories.filter((c) => !cov.some((x) => x.category === c)).map((c) => ({ id: c, label: `${c} — no coverage` })),
+          ]
           return (
             <div key={i} className={`step-row${f.ok ? '' : ' bad'}`}>
               <div className="row-head">
-                <span className="idx">{i + 1}</span>
-                <input
-                  className="lbl"
+                <Text as="span" variant="code">{i + 1}</Text>
+                <TextField
+                  label={`Step ${i + 1} label`}
                   value={s.label}
-                  placeholder="what this step represents"
-                  onChange={(e) => patchStep(i, { label: e.target.value })}
+                  onChange={(v) => patchStep(i, { label: v })}
                 />
-                <button className="link" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
-                <button className="link" onClick={() => move(i, 1)} disabled={i === scenario.steps.length - 1}>↓</button>
-                <button className="link" onClick={() => removeStep(i)}>remove</button>
+                <Button variant="secondary" size="sm" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+                <Button variant="secondary" size="sm" disabled={i === scenario.steps.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                <Button variant="secondary" size="sm" onClick={() => removeStep(i)}>Remove</Button>
               </div>
 
               <div className="row-fields">
-                <label>
-                  <span>technique</span>
-                  <select value={s.technique} onChange={(e) => patchStep(i, { technique: e.target.value })}>
-                    {techniques.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                  </select>
-                </label>
-                <label>
-                  <span>category</span>
-                  <select value={s.category} onChange={(e) => patchStep(i, { category: e.target.value })}>
-                    {/* Categories that can observe this technique come first,
-                        with their parser counts, so a dead end is visible. */}
-                    {cov.map((c) => (
-                      <option key={c.category} value={c.category}>
-                        {c.category} — {c.parsers} parsers, {c.products} products
-                      </option>
-                    ))}
-                    {categories.filter((c) => !cov.some((x) => x.category === c)).map((c) => (
-                      <option key={c} value={c}>{c} — no coverage</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>offset (s before trigger)</span>
-                  <input type="number" min={0} value={s.offsetSec}
-                    onChange={(e) => patchStep(i, { offsetSec: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  <span>repeat (burst size)</span>
-                  <input type="number" min={1} max={200} value={s.repeat ?? 1}
-                    onChange={(e) => patchStep(i, { repeat: Math.max(1, Number(e.target.value) || 1) })} />
-                </label>
-                <label>
-                  <span>spread (s across burst)</span>
-                  <input type="number" min={0} value={s.spreadSec ?? 0}
-                    disabled={(s.repeat ?? 1) < 2}
-                    onChange={(e) => patchStep(i, { spreadSec: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  <span>pin a parser (optional)</span>
-                  <input value={s.parser ?? ''} placeholder="(resolve from technique)"
-                    onChange={(e) => patchStep(i, { parser: e.target.value || undefined })} />
-                </label>
+                <SelectField
+                  label="Technique"
+                  items={techniques.map((t) => ({ id: t.id, label: t.label }))}
+                  value={s.technique}
+                  onChange={(v) => patchStep(i, { technique: v != null ? String(v) : s.technique })}
+                />
+                <SelectField
+                  label="Category"
+                  items={categoryItems}
+                  value={s.category}
+                  onChange={(v) => patchStep(i, { category: v != null ? String(v) : s.category })}
+                />
+                <NumberField
+                  label="Offset (s before trigger)"
+                  value={s.offsetSec}
+                  min={0}
+                  onChange={(v) => patchStep(i, { offsetSec: v ?? 0 })}
+                />
+                <NumberField
+                  label="Repeat (burst size)"
+                  value={s.repeat ?? 1}
+                  min={1}
+                  max={200}
+                  onChange={(v) => patchStep(i, { repeat: Math.max(1, v ?? 1) })}
+                />
+                <NumberField
+                  label="Spread (s across burst)"
+                  value={s.spreadSec ?? 0}
+                  min={0}
+                  disabled={(s.repeat ?? 1) < 2}
+                  onChange={(v) => patchStep(i, { spreadSec: v ?? 0 })}
+                />
+                <TextField
+                  label="Pin a parser (optional)"
+                  helperText="Resolved from technique + category if empty"
+                  value={s.parser ?? ''}
+                  onChange={(v) => patchStep(i, { parser: v || undefined })}
+                />
               </div>
 
               <div className="row-vary">
-                <span className="lab">vary per event:</span>
+                <Text as="span" FORCE__className="row-vary-label">vary per event:</Text>
                 {ROLES.map((r) => {
                   const on = (s.vary ?? []).includes(r)
                   return (
                     <button
                       key={r}
+                      type="button"
                       className={`chip${on ? ' on' : ''}`}
                       disabled={(s.repeat ?? 1) < 2}
                       onClick={() =>
@@ -273,13 +287,13 @@ export default function Composer({
 
               <div className="row-status">
                 {f.ok ? (
-                  <span className="ok">
+                  <Text as="span">
                     {f.parsers} parser{f.parsers === 1 ? '' : 's'} · {f.products} product
                     {f.products === 1 ? '' : 's'}
                     {(s.repeat ?? 1) > 1 && ` · emits ${s.repeat} events`}
-                  </span>
+                  </Text>
                 ) : (
-                  <span className="bad">{f.message}</span>
+                  <Text as="span" FORCE__className="row-status-bad">{f.message}</Text>
                 )}
               </div>
             </div>
@@ -287,29 +301,27 @@ export default function Composer({
         })}
       </div>
 
-      <div className="controls" style={{ marginTop: 14 }}>
-        <button className="btn" onClick={addStep}>Add step</button>
-        <button className="btn" onClick={normalizeOffsets}>Re-space offsets</button>
-        <button className="btn primary" onClick={() => onSave(scenario)}>
-          Save to this browser
-        </button>
-        <button className="btn" onClick={() => download(`${scenario.id}.json`, JSON.stringify(scenario, null, 2))}>
+      <div className="toolbar">
+        <Button variant="secondary" onClick={addStep}>Add step</Button>
+        <Button variant="secondary" onClick={normalizeOffsets}>Re-space offsets</Button>
+        <Button variant="primary" onClick={() => onSave(scenario)}>Save to this browser</Button>
+        <Button variant="secondary" onClick={() => download(`${scenario.id}.json`, JSON.stringify(scenario, null, 2))}>
           Export JSON
-        </button>
-        <label className="btn" style={{ cursor: 'pointer' }}>
-          Import JSON
-          <input type="file" accept="application/json" style={{ display: 'none' }}
+        </Button>
+        <label className="btn-file">
+          <Button variant="secondary" onClick={() => undefined}>Import JSON</Button>
+          <input type="file" accept="application/json"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) void importJson(f) }} />
         </label>
-        <button className="btn" onClick={onClose}>Done</button>
+        <Button variant="secondary" onClick={onClose}>Done</Button>
       </div>
-      <div className="note" style={{ marginTop: 10 }}>
+      <Text FORCE__className="text-block">
         {review.totalEvents} event{review.totalEvents === 1 ? '' : 's'} across{' '}
         {scenario.steps.length} step{scenario.steps.length === 1 ? '' : 's'}. Saving keeps
-        the scenario in this browser only; export the JSON to move it elsewhere or commit
-        it alongside the built-ins.
-      </div>
-      {importError && <div className="err" style={{ marginTop: 8 }}>Import failed: {importError}</div>}
+        the scenario in this app's own storage; export the JSON to move it elsewhere or
+        commit it alongside the built-ins.
+      </Text>
+      {importError && <Alert appearance="danger">Import failed: {importError}</Alert>}
     </section>
   )
 }

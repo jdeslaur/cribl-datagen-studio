@@ -6,6 +6,7 @@
  * pasted without leaving the browser.
  */
 import { useState } from 'react'
+import { Alert, Button, NumberField, Table, Text, TextArea, defineColumns } from '@capra/core'
 import { buildSamples } from '../engine/generate'
 import { parseDefinition, templateRefs } from '../engine/parseConfig'
 import type { Evaluation, ParserDef } from '../engine/types'
@@ -22,6 +23,18 @@ Name = acme-dlp-email-alert
     """"attack_type": "({event_name}[^"]{1,2000})"""",
   ]
 }`
+
+interface MetaRow {
+  [key: string]: unknown
+  id: string
+  key: string
+  value: string
+}
+
+const metaColumns = defineColumns<MetaRow>([
+  { id: 'key', label: 'Field' },
+  { id: 'value', label: 'Value' },
+])
 
 export default function Reverse() {
   const [text, setText] = useState('')
@@ -56,71 +69,63 @@ export default function Reverse() {
     }
   }
 
+  const metaRows: MetaRow[] = def
+    ? [
+        { id: 'name', key: 'name', value: def.name },
+        ...(def.vendor ? [{ id: 'vendor', key: 'vendor', value: def.vendor }] : []),
+        ...(def.product ? [{ id: 'product', key: 'product', value: def.product }] : []),
+        ...(def.dataType ? [{ id: 'dataType', key: 'dataType', value: def.dataType }] : []),
+        ...(def.timeFormat ? [{ id: 'timeFormat', key: 'timeFormat', value: def.timeFormat }] : []),
+        { id: 'conditions', key: 'conditions', value: String(def.conditions.length) },
+        { id: 'fields', key: 'field patterns', value: String(def.fields.length) },
+      ]
+    : []
+
   return (
-    <div className="content" style={{ maxWidth: 1100 }}>
-      <h2 className="title" style={{ fontFamily: 'var(--sans)' }}>Reverse-engineer a log</h2>
-      <div className="subtitle">
+    <div className="page-narrow">
+      <Text as="h2" variant="heading" FORCE__className="text-block">Reverse-engineer a log</Text>
+      <Text FORCE__className="text-block">
         Paste a parser definition and get a source log that satisfies it. Runs entirely in
         this browser — nothing is uploaded, so unreleased or proprietary parsers are fine.
-      </div>
+      </Text>
 
       <section className="block">
-        <h3>Parser definition</h3>
-        <textarea
-          className="paste"
-          spellCheck={false}
-          placeholder="Paste a parser definition, or the markdown block containing it…"
+        <Text as="h3" variant="heading" FORCE__className="text-block">Parser definition</Text>
+        <TextArea
+          label="Parser definition"
+          labelTrailingSlot={undefined}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
+          autoSize={{ minRows: 12, maxRows: 24 }}
         />
-        <div className="controls" style={{ marginTop: 10 }}>
-          <button className="btn primary" onClick={() => run()}>Reverse-engineer</button>
-          <label>
-            events
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={count}
-              onChange={(e) => setCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-            />
-          </label>
-          <button className="btn" onClick={() => { setText(EXAMPLE); run(EXAMPLE) }}>
+        <div className="toolbar">
+          <Button variant="primary" onClick={() => run()}>Reverse-engineer</Button>
+          <NumberField label="Events" value={count} min={1} max={50} onChange={(v) => setCount(v ?? 1)} />
+          <Button variant="secondary" onClick={() => { setText(EXAMPLE); run(EXAMPLE) }}>
             Load an example
-          </button>
+          </Button>
           {text && (
-            <button className="btn" onClick={() => { setText(''); setDef(null); setSamples(null); setError(null) }}>
+            <Button variant="secondary" onClick={() => { setText(''); setDef(null); setSamples(null); setError(null) }}>
               Clear
-            </button>
+            </Button>
           )}
         </div>
-        {error && <div className="err" style={{ marginTop: 10 }}>{error}</div>}
+        {error && <Alert appearance="danger" title="Could not reverse-engineer this definition">{error}</Alert>}
       </section>
 
       {refs.length > 0 && (
-        <div className="note warn" style={{ marginBottom: 18 }}>
-          <strong>Unresolved template reference{refs.length > 1 ? 's' : ''}:</strong>{' '}
+        <Alert appearance="warning" title={`Unresolved template reference${refs.length > 1 ? 's' : ''}`}>
           <code>{refs.join(', ')}</code>. The referenced base fields are not in what you
           pasted, so the generated log covers only the patterns present. Paste the template
           body too for a complete reconstruction.
-        </div>
+        </Alert>
       )}
 
       {def && samples && (
         <>
           <section className="block">
-            <h3>Read from the definition</h3>
-            <table className="fields">
-              <tbody>
-                <tr><td className="k">name</td><td className="v">{def.name}</td></tr>
-                {def.vendor && <tr><td className="k">vendor</td><td className="v">{def.vendor}</td></tr>}
-                {def.product && <tr><td className="k">product</td><td className="v">{def.product}</td></tr>}
-                {def.dataType && <tr><td className="k">dataType</td><td className="v">{def.dataType}</td></tr>}
-                {def.timeFormat && <tr><td className="k">timeFormat</td><td className="v">{def.timeFormat}</td></tr>}
-                <tr><td className="k">conditions</td><td className="v">{def.conditions.length}</td></tr>
-                <tr><td className="k">field patterns</td><td className="v">{def.fields.length}</td></tr>
-              </tbody>
-            </table>
+            <Text as="h3" variant="heading" FORCE__className="text-block">Read from the definition</Text>
+            <Table columns={metaColumns} visibleColumns={['key', 'value']} items={metaRows} density="compact" />
           </section>
           <SampleResult def={def} samples={samples} />
         </>

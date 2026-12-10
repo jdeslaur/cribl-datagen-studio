@@ -2,12 +2,22 @@
  * Destination configuration, dry run, and firing.
  *
  * Dry run is not a convenience here. The wire details could not be verified
- * against Cribl's docs, and the token is injected out of sight by the proxy
- * layer, so the operator needs to see the exact bytes before anything is sent
- * to a live instance.
+ * against Cribl's docs, so the operator needs to see the exact bytes before
+ * anything is sent to a live instance.
+ *
+ * On the Cribl Apps platform there is no "proxy name" or manual auth header to
+ * configure in this app at all: the platform intercepts every fetch() call and
+ * transparently rewrites + authenticates any request to a domain declared in
+ * config/proxies.yml. So this component just calls fetch() with the real HEC
+ * URL, exactly as it would outside Cribl — the app never sees or handles a
+ * token. Outside the platform (npm run dev), there is no interception, so a
+ * direct browser fetch to that URL is subject to real CORS from the HEC host
+ * itself; a local-testing-only token field is offered for that case, clearly
+ * separated from the normal path.
  */
 import { useMemo, useState } from 'react'
-import { getCriblApiUrl, getCriblAuthToken, inPlatform, PACK_ID } from '../cribl'
+import { Alert, Button, NumberField, Pill, SelectField, Table, Text, TextField, defineColumns } from '@capra/core'
+import { inPlatform } from '../cribl'
 import {
   TRANSPORTS,
   deliver,
@@ -19,8 +29,6 @@ import {
 } from '../engine/transport'
 import type { ScenarioEvent } from '../engine/scenario'
 
-type Mode = 'proxy' | 'direct'
-
 function download(name: string, text: string) {
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -30,6 +38,17 @@ function download(name: string, text: string) {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+interface ResultRow {
+  [key: string]: unknown
+  id: string
+  request: string
+  outcome: string
+}
+const resultColumns = defineColumns<ResultRow>([
+  { id: 'request', label: 'Request' },
+  { id: 'outcome', label: 'Outcome' },
+])
 
 export default function FirePanel({
   scenarioId,
@@ -41,10 +60,8 @@ export default function FirePanel({
   lines: string[]
 }) {
   const [transportId, setTransportId] = useState(TRANSPORTS[0].id)
-  const [mode, setMode] = useState<Mode>(inPlatform() ? 'proxy' : 'direct')
-  const [proxyName, setProxyName] = useState('hec')
-  const [directUrl, setDirectUrl] = useState('')
-  const [directToken, setDirectToken] = useState('')
+  const [hecUrl, setHecUrl] = useState('')
+  const [localTestToken, setLocalTestToken] = useState('')
   const [index, setIndex] = useState('')
   const [sourcetype, setSourcetype] = useState('')
   const [batchSize, setBatchSize] = useState(10)
@@ -67,17 +84,11 @@ export default function FirePanel({
     [transport, outbound, runId, batchSize, index, sourcetype],
   )
 
-  const baseUrl =
-    mode === 'proxy'
-      ? `${getCriblApiUrl()}/p/${PACK_ID}/proxy/${proxyName}`
-      : directUrl.trim()
-
+  const baseUrl = hecUrl.trim()
+  // Only a local-dev convenience: inside the platform, auth is injected by the
+  // proxy layer and this app never constructs an Authorization header itself.
   const extraHeaders: Record<string, string> =
-    mode === 'proxy'
-      ? { Authorization: `Bearer ${getCriblAuthToken()}` }
-      : directToken.trim()
-        ? { Authorization: `Splunk ${directToken.trim()}` }
-        : {}
+    !inPlatform() && localTestToken.trim() ? { Authorization: `Splunk ${localTestToken.trim()}` } : {}
 
   const canSend = outbound.length > 0 && Boolean(baseUrl)
 
@@ -97,137 +108,100 @@ export default function FirePanel({
       // Never print a credential, even in a local dry run.
       if (shown.Authorization) shown.Authorization = shown.Authorization.replace(/\S+$/, '<redacted>')
       const head = Object.entries(shown).map(([k, v]) => `${k}: ${v}`).join('\n')
-      return `# request ${i + 1} of ${requests.length} — ${r.eventCount} event(s)\n${r.method} ${baseUrl || '<base url not set>'}${r.path}\n${head}\n\n${r.body}`
+      return `# request ${i + 1} of ${requests.length} — ${r.eventCount} event(s)\n${r.method} ${baseUrl || '<HEC URL not set>'}${r.path}\n${head}\n\n${r.body}`
     })
     .join('\n\n' + '-'.repeat(72) + '\n\n')
 
   const accepted = results?.filter((r) => r.ok).reduce((n, r) => n + r.request.eventCount, 0) ?? 0
   const failedReqs = results?.filter((r) => !r.ok) ?? []
+  const resultRows: ResultRow[] = (results ?? []).map((r, i) => ({
+    id: String(i),
+    request: `#${i + 1} (${r.request.eventCount} events)`,
+    outcome: r.ok ? `HTTP ${r.status}` : (r.error ?? `HTTP ${r.status}`) + (r.responseBody ? ` · ${r.responseBody}` : ''),
+  }))
 
   return (
     <section className="block">
-      <h3>Inject into Cribl</h3>
+      <Text as="h3" variant="heading" FORCE__className="text-block">Inject into Cribl</Text>
 
       <div className="fire-grid">
-        <label>
-          <span>transport</span>
-          <select value={transportId} onChange={(e) => setTransportId(e.target.value)}>
-            {TRANSPORTS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>route</span>
-          <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-            <option value="proxy">pack proxy (token stays server-side)</option>
-            <option value="direct">direct URL (local testing)</option>
-          </select>
-        </label>
-        {mode === 'proxy' ? (
-          <label>
-            <span>proxy name (from proxies.yml)</span>
-            <input value={proxyName} onChange={(e) => setProxyName(e.target.value)} />
-          </label>
-        ) : (
-          <>
-            <label>
-              <span>HEC base URL (no /services/... path)</span>
-              <input
-                value={directUrl}
-                placeholder="https://host:8088"
-                onChange={(e) => setDirectUrl(e.target.value)}
-              />
-            </label>
-            <label>
-              <span>HEC token (not persisted)</span>
-              <input
-                type="password"
-                value={directToken}
-                onChange={(e) => setDirectToken(e.target.value)}
-              />
-            </label>
-          </>
+        <SelectField
+          label="Transport"
+          items={TRANSPORTS.map((t) => ({ id: t.id, label: t.label }))}
+          value={transportId}
+          onChange={(v) => setTransportId(v != null ? String(v) : transportId)}
+        />
+        <TextField
+          label="HEC base URL"
+          helperText="No /services/... path — must match a domain declared in config/proxies.yml"
+          value={hecUrl}
+          onChange={setHecUrl}
+        />
+        {!inPlatform() && (
+          <TextField
+            label="Local testing token (dev only, not sent inside Cribl)"
+            value={localTestToken}
+            onChange={setLocalTestToken}
+          />
         )}
-        <label>
-          <span>index (optional)</span>
-          <input value={index} onChange={(e) => setIndex(e.target.value)} placeholder="(source default)" />
-        </label>
-        <label>
-          <span>sourcetype override (optional)</span>
-          <input value={sourcetype} onChange={(e) => setSourcetype(e.target.value)} placeholder="(per-event dataType)" />
-        </label>
-        <label>
-          <span>events per request</span>
-          <input type="number" min={1} max={500} value={batchSize}
-            onChange={(e) => setBatchSize(Number(e.target.value) || 1)} />
-        </label>
-        <label>
-          <span>run id</span>
-          <input value={runId} onChange={(e) => setRunId(e.target.value)} />
-        </label>
+        <TextField label="Index (optional)" helperText="Source default if empty" value={index} onChange={setIndex} />
+        <TextField
+          label="Sourcetype override (optional)"
+          helperText="Per-event dataType if empty"
+          value={sourcetype}
+          onChange={setSourcetype}
+        />
+        <NumberField label="Events per request" value={batchSize} min={1} max={500} onChange={(v) => setBatchSize(v ?? 1)} />
+        <TextField label="Run id" value={runId} onChange={setRunId} />
       </div>
 
-      <div className="note" style={{ marginTop: 12 }}>
+      <Alert appearance="info">
         {transport.requires} Every event carries <code>fields.datagen_run_id</code>, so a
         second firing of the same scenario stays distinguishable from the first — search
         on <code>{runId}</code> to isolate this chain.
-      </div>
+      </Alert>
 
-      {mode === 'direct' && (
-        <div className="note warn" style={{ marginTop: 10 }}>
-          A direct call is subject to the browser's CORS policy and sends the HEC token
-          from the page. Fine against a local instance; use the pack proxy in production.
-        </div>
+      {!inPlatform() && (
+        <Alert appearance="warning">
+          This page is running outside the platform (<code>npm run dev</code>), where no
+          proxy intercepts <code>fetch()</code>. A direct call to the HEC URL above is
+          subject to real CORS from that host and may fail even though it would succeed
+          once this app is installed in Cribl. The local testing token above is sent
+          directly from this page and must never be a production credential.
+        </Alert>
       )}
 
-      {mode === 'proxy' && !inPlatform() && (
-        <div className="note warn" style={{ marginTop: 10 }}>
-          <code>CRIBL_API_URL</code> is not set, so the platform is not injecting it — this
-          page is running outside the pack. The proxy path would resolve against the dev
-          server rather than Cribl and fail. Use <strong>direct URL</strong> for local
-          testing, or load the built pack inside the platform.
-        </div>
-      )}
-
-      <div className="controls" style={{ marginTop: 14 }}>
-        <button className="btn" onClick={() => setShowDry(!showDry)}>
-          {showDry ? 'Hide' : 'Dry run —'} exact payload ({requests.length} request
-          {requests.length === 1 ? '' : 's'}, {outbound.length} events)
-        </button>
-        <button className="btn primary" disabled={!canSend || sending} onClick={() => void fire()}>
+      <div className="toolbar">
+        <Button variant="secondary" onClick={() => setShowDry(!showDry)}>
+          {`${showDry ? 'Hide' : 'Dry run —'} exact payload (${requests.length} request${requests.length === 1 ? '' : 's'}, ${outbound.length} events)`}
+        </Button>
+        <Button variant="primary" disabled={!canSend || sending} onClick={() => void fire()}>
           {sending ? 'Firing…' : `Fire ${outbound.length} events`}
-        </button>
-        <button className="btn" onClick={() => setRunId(makeRunId(scenarioId))}>New run id</button>
-        <button className="btn" onClick={() => download(`${runId}.payload.txt`, dryText)}>
+        </Button>
+        <Button variant="secondary" onClick={() => setRunId(makeRunId(scenarioId))}>New run id</Button>
+        <Button variant="secondary" onClick={() => download(`${runId}.payload.txt`, dryText)}>
           Download payload
-        </button>
+        </Button>
       </div>
 
-      {showDry && <pre className="events" style={{ maxHeight: 420 }}>{dryText}</pre>}
+      {showDry && <pre className="events-log">{dryText}</pre>}
 
       {results && (
-        <div className={`note ${failedReqs.length ? 'warn' : ''}`} style={{ marginTop: 14 }}>
-          <strong>
-            {accepted} of {outbound.length} events accepted
-            {failedReqs.length > 0 && ` · ${failedReqs.length} request(s) failed`}
-          </strong>
+        <>
+          <Alert appearance={failedReqs.length ? 'warning' : 'success'}>
+            <strong>
+              {accepted} of {outbound.length} events accepted
+              {failedReqs.length > 0 && ` · ${failedReqs.length} request(s) failed`}
+            </strong>
+          </Alert>
           {/* Partial delivery is a real outcome and is not rounded up to success. */}
-          <ul className="plain" style={{ marginTop: 8 }}>
-            {results.map((r, i) => (
-              <li key={i} className={r.ok ? '' : 'err'}>
-                request {i + 1} · {r.request.eventCount} event(s) ·{' '}
-                {r.ok ? `HTTP ${r.status}` : r.error ?? `HTTP ${r.status}`}
-                {r.responseBody && !r.ok ? ` · ${r.responseBody}` : ''}
-              </li>
-            ))}
-          </ul>
+          <Table columns={resultColumns} visibleColumns={['request', 'outcome']} items={resultRows} density="compact" />
           {failedReqs.some((r) => r.error) && (
-            <div style={{ marginTop: 8 }}>
-              A network-level error here is indistinguishable from a CORS rejection in the
-              browser. Check the destination is reachable and, in direct mode, that it
-              returns permissive CORS headers.
-            </div>
+            <Pill appearance="default" variant="outline">
+              A network-level error here is indistinguishable from a CORS rejection in the browser.
+            </Pill>
           )}
-        </div>
+        </>
       )}
     </section>
   )

@@ -1,34 +1,43 @@
-# Reverse-proxy targets provisioned for this pack at install time.
+# External API declaration — Cribl Apps platform.
 #
-# The browser sends only the Cribl platform bearer token. The proxy layer
-# strips the /p/datagen-studio/proxy/<name> prefix, injects the headers below
-# server-side, and forwards to baseUrl + the remaining path. That is why the
-# HEC token lives here and never reaches the SPA.
+# Top-level keys are literal domain:port pairs (not arbitrary proxy names).
+# Call fetch() with the real external URL in your app code; the platform
+# automatically rewrites it to route through this declaration and injects the
+# headers below server-side, so the HEC token never reaches the browser.
+# Admins see exactly which external endpoints this app will reach at install
+# time.
 #
 # ---------------------------------------------------------------------------
-# REQUIRED BEFORE USE: replace baseUrl and the HEC token below.
+# REQUIRED BEFORE USE: replace the domain key below with your real HEC host,
+# and set the token.
 # ---------------------------------------------------------------------------
 #
-# `hec` is the destination the Attack Scenarios view fires into. It must point
-# at a Splunk HEC source on a Cribl Stream worker. The SPA appends
-# `/services/collector/event`, so baseUrl must NOT include that path.
+# The Attack Scenarios view fires into a Splunk HEC source on a Cribl Stream
+# worker, at /services/collector/event (not /raw): scenario events are
+# deliberately back-dated across the window before the trigger, and that
+# spread is the attack chain. /event carries an explicit per-event `time`, so
+# the sequence survives; /raw would leave the receiving source to stamp
+# arrival time and collapse the whole chain to one instant.
 #
-# The /event endpoint is used rather than /raw because scenario events are
-# deliberately back-dated across the window before the trigger, and that spread
-# is the attack chain. /event carries an explicit per-event `time`, so the
-# sequence survives; /raw would leave the receiving source to stamp arrival
-# time and collapse the whole chain to one instant.
-#
-# `headers` is a map of header-name -> value (not a list of {name, value}
-# pairs — this project's generic AGENTS.md documents the list form, but the
-# live platform's own validator rejects it with "headers should be object",
-# so that's what this follows).
+# Replace "CHANGE-ME.cribl.cloud:8088" with your real HEC host:port — this
+# must be the literal domain the app's fetch() call targets.
 
-hec:
-  baseUrl: https://CHANGE-ME.cribl.cloud:8088
+CHANGE-ME.cribl.cloud:8088:
+  paths:
+    allowlist:
+      - /services/collector/
+
   headers:
-    Authorization: 'Splunk 00000000-0000-0000-0000-000000000000'
+    inject:
+      # Static secret, evaluated as a JS expression string (quoted). To pull
+      # the token from this app's own KV store instead of hardcoding it here,
+      # use: Authorization: "`Splunk ${kv.hecToken}`"
+      Authorization: "'Splunk 00000000-0000-0000-0000-000000000000'"
 
-# To add another destination, declare it here and select it in the UI's
-# transport list. Only send the Cribl bearer token from the browser; upstream
-# credentials belong in this file.
+  # Verify the upstream TLS certificate chain. Leave as `true` for production
+  # endpoints; set to `false` only when targeting a trusted internal HEC
+  # endpoint with a self-signed certificate.
+  rejectUnauthorized: true
+
+# To add another destination, declare its domain here the same way, and point
+# fetch() at it directly in src/engine/transport.ts.
