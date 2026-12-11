@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--", "--port", "5473", "--strictPort"],
       "port": 5473
+    },
+    {
+      "name": "ueba-baseline",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:baseline", "--", "--port", "5474", "--strictPort"],
+      "port": 5474
     }
   ]
 }

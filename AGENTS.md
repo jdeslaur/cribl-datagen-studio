@@ -21,8 +21,14 @@ packages/
   engine/              @cribl-datagen/engine — shared, platform-agnostic
     src/               regex synthesis, verification, entities, scenarios, transport
                        consumed as TypeScript SOURCE; no build step, no dist/
+  app-kit/             @cribl-datagen/app-kit — Cribl platform glue
+    src/               globals, KV helper, theme bridge, corpus fetching
   datagen-studio/      Cribl app: browse the corpus, reverse a parser, fire scenarios
     config/            policies.yml, proxies.yml
+    public/corpus/     synced copy of /corpus (generated, gitignored)
+    AGENTS.md          platform-managed guide for this app
+  ueba-baseline/       Cribl app: generate a behavioural baseline for the roster
+    config/            policies.yml, proxies.yml — both empty, on purpose
     public/corpus/     synced copy of /corpus (generated, gitignored)
     AGENTS.md          platform-managed guide for this app
 tools/                 offline Python implementation, for bulk generation
@@ -40,6 +46,8 @@ LICENSE, NOTICE        single canonical copies, shared by every app
 npm install                                      # links workspace packages
 CORPUS_DIR=/path/to/definitions npm run corpus    # export + sync (run once)
 npm run dev                                       # proxies to datagen-studio
+npm run dev:baseline                              # proxies to ueba-baseline
+npm run baseline -- --find okta                   # the offline baseline generator
 npm run test                                      # engine suites, from the root
 npm run typecheck                                 # every package, incl. tests
 npm run build                                     # all apps
@@ -47,7 +55,8 @@ npm run build                                     # all apps
 
 Two things about the root scripts that are easy to break:
 
-- **`dev` ends in `--`** (`npm run dev --workspace=cribl-datagen-studio --`).
+- **`dev` and `dev:baseline` end in `--`**
+  (`npm run dev --workspace=cribl-datagen-studio --`).
   Without it npm swallows the separator, so a launch config passing
   `-- --port 5473 --strictPort` has `--port` parsed as an *npm* config and
   `5473` handed to vite as a positional. The server then silently starts on the
@@ -562,42 +571,107 @@ keys, run ids and filenames.
 - `apps upgrade` runs **inside an app package**. Running it at the workspace
   root would find no `cribl` field and manage the wrong `AGENTS.md`.
 
-## Planned: the UEBA baseline app
+## The UEBA baseline app
 
-A second app generates a **normalized behavioural baseline** for a set of
-credentials, which the attack scenarios here are anomalous *relative to*. It
-lands as `packages/ueba-baseline`, a sibling app sharing `packages/engine`.
+`packages/ueba-baseline` generates the **normalized behavioural baseline** the
+attack scenarios in `datagen-studio` are anomalous *relative to*. It is a
+sibling app on the same engine, not a Datagen Studio 2.0: a baseline wants its
+own release cadence and, eventually, a backend plus a schedule, and adding
+those to Datagen Studio would change the install-time permission surface for
+everyone who already installed 1.0.0.
 
-Why a second app rather than Datagen Studio 2.0: a continuously-running
-baseline wants a backend endpoint plus a schedule, and adding those to
-Datagen Studio would change the install-time permission surface for everyone
-who already installed 1.0.0. Why one workspace rather than two repositories:
-the two must agree on the credential roster, and sharing it as engine code is
-the only way to do that — see **Why apps cannot share state at runtime** above.
+### Why the variance is structured, not random
 
-Notes for picking that up:
+Both variation mechanisms in the attack path are **strictly deterministic by
+design** — `scenarioClocks()` spaces events exactly, `variedValue()` is
+`pool[k % pool.length]` round-robin. That regularity *is* the swarm detection
+signal. A baseline needs the opposite, and the opposite is not randomization.
 
-- Both variation mechanisms here are **strictly deterministic by design** —
-  `scenarioClocks()` spaces events exactly, `variedValue()` is
-  `pool[k % pool.length]` round-robin. That regularity *is* the swarm detection
-  signal. A baseline needs the opposite, and it is not simply randomization:
-  structured variance (stable per-identity host/app preferences, diurnal and
-  weekly curves, session-clustered inter-arrivals, long-tailed per-identity
-  volume, a rare-but-legitimate tail, and a **seed** rather than accidental
-  determinism).
-- The credential roster is **shared engine code**, not data handed between
-  apps. If the attack draws identities the baseline never established, every
-  detection is trivially "first time seen" and demonstrates nothing about UEBA.
-- Baseline generation is an offline/bulk workload and does not belong in the
-  browser. The home is a Node CLI over the **TS engine**, which already has the
-  entity model — not a port of entities into Python, which would widen the
-  parity contract `corpus.test.ts` has to pin.
-- The Apps platform supports **backend endpoints** (`config/backend.yml`) and
-  **scheduled functions** (`config/schedules.yml`, cron calls to an endpoint) —
-  a genuinely different option for a continuously-running baseline than
-  pre-generated looping files. Both were pruned from `datagen-studio` as a
-  frontend-only release; the scaffold is in `node_modules/@cribl/apps/assets/`.
-- A baseline with no natural variance is worse than one with too much: the model
-  gets no false-positive tolerance to calibrate, every anomaly scores maximum,
-  and a reviewer cannot tell real signal from a model that alarms on
-  everything. The rare-but-legitimate tail is load-bearing, not decoration.
+`packages/engine/src/baseline.ts` layers six properties, each of which a UEBA
+product actually profiles:
+
+| Layer | What it produces |
+|---|---|
+| Diurnal curve | Gaussian bump across the working day with a lunch dip, `NIGHT_FLOOR = 0.03`. Smooth, because a hard on/off at 09:00 is itself a tell. |
+| Weekly curve | Weekends at 10% of a weekday, 55% for a weekend worker. Not zero — a flatly empty weekend makes any weekend event maximally anomalous. |
+| Session clustering | Non-homogeneous Poisson session starts from the intensity curve, log-normal gaps inside a session. This is what puts the gap CV above 1. |
+| Stable preferences | Zipf-weighted host and app choice per identity, so the first host is "their machine". |
+| Long-tailed volume | A handful of service-adjacent accounts far above typical, so a detection has something to normalize against. |
+| Rare-but-legitimate tail | ~2% of sessions off-hours, on an unfamiliar internal host, or from a foreign subnet. |
+
+**The coefficient of variation of inter-arrival gaps is the statistic that
+separates the two.** `baseline.test.ts` asserts it explicitly against
+`scenarioClocks()` — the attack path's CV is under 0.01, the baseline's is more
+than 50× that. If a change flattens the curve or regularizes the gaps, that
+test fails rather than the output quietly becoming metronomic.
+
+The rare tail is load-bearing, not decoration. A baseline with no natural
+variance is worse than one with too much: the model gets no false-positive
+tolerance to calibrate, every anomaly scores maximum, and a reviewer cannot
+tell real signal from a model that alarms on everything.
+
+### The roster is code, and that is the whole point
+
+`packages/engine/src/roster.ts` is the shared contract. If an attack draws
+identities the baseline never established, every detection is trivially "first
+time seen" and demonstrates nothing about UEBA. Because app KV stores are
+app-scoped and cross-app reads are rejected (see **Why apps cannot share state
+at runtime**), compiling one file into both bundles is the *only* way the two
+apps can agree.
+
+It is **append-mostly**. Each identity's stream is seeded from `${seed}:${user}`
+rather than from one shared generator, so appending an identity leaves every
+other identity's output byte-identical. Editing or reordering existing entries
+does not — it changes what a given seed reproduces.
+
+One subtlety worth not re-breaking: a host's address comes from the canonical
+`HOST_SUBNET` map, not from the acting identity's subnet. Several hosts are
+shared (`bld-ci-02` appears under three identities in three subnets), and
+deriving the address from whoever is logged in gave one machine three
+addresses. That is not untidy, it is destructive: a source address that moves
+per user destroys the host-to-address association a UEBA model would learn, and
+makes ordinary shared-infrastructure access look like travel. A test pins it.
+
+### Where generation runs
+
+Bulk generation does **not** belong in the browser, and the app is built around
+that split:
+
+- `scripts/emit-baseline.ts` (`npm run baseline`) is the full-size artifact.
+  Node, over the **TS** engine — the entity model and roster only exist there,
+  and porting them to Python would widen the parity contract `corpus.test.ts`
+  pins.
+- The app plans the whole window (cheap — timing arithmetic) and reports true
+  statistics for it, but **renders** only a bounded sample, capped at 4,000
+  lines. `buildLine` runs four generation policies per event at roughly 2 ms,
+  so a default 14-day run is ~17.5k events and well over half a minute of
+  blocking work. The render loop yields to the event loop every 100 events so
+  the progress bar paints, and a `runId` ref makes a stale async render bail
+  rather than writing results for a configuration the user has already changed.
+
+When the plan exceeds the cap, `thinBySession()` keeps every *k*-th **session**
+whole rather than every *k*-th event. Thinning by event would shred the
+clustering that is the entire point; thinning by session keeps each surviving
+burst intact and still spreads the sample across the window.
+
+### Config and UI notes
+
+- **Both `config/policies.yml` and `config/proxies.yml` are empty**, with the
+  reasoning in comments. The app calls no Cribl product API and makes no
+  external request, so an admin installing it approves nothing. Do not declare
+  the sibling's HEC host here — an unused declaration still reads as egress
+  this app can perform.
+- No KV usage, so nothing to grant and nothing to clean up on uninstall.
+- The UI follows Capra's **Setup Config** page template: `PageHeader` with its
+  built-in `TabNav`, and main content on a 12-column grid where modules are
+  positioned by `grid-column: span N` (`.col-full` / `.col-half` / `.col-third`
+  in `app.css`), collapsing to full width below 900px.
+- Capra API facts that cost time to rediscover: there is no `SearchField`
+  (use `TextField`); `Text` has no `caption` variant (`body-xs-normal` plus
+  `color="secondary"`); `Button` takes `disabled`, not `isDisabled`, and its
+  `children` must be a single string, so an interpolated label needs a template
+  literal rather than mixed JSX children; `TextField` has no `isInvalid` /
+  `errorMessage` — signal invalidity with `appearance="danger"` and swap the
+  `helperText`; `Badge` is a counter/dot, so a text chip is `Tag`.
+- A fixed-date mode is deliberately CLI-only (`--until`). The app's window
+  always ends "now", which is what a Datagen source wants.

@@ -1,0 +1,22 @@
+# Cribl product API access — Cribl Apps platform.
+#
+# This app runs under `appAuthMode: policiesOnly` (Strict mode), so this file
+# is the complete list of Cribl API paths it can reach. Anything undeclared
+# returns 403 regardless of the signed-in user's own role.
+#
+# It is empty, and that is correct:
+#
+#   * The parser corpus ships inside the app as static assets under
+#     `public/corpus/` and is fetched over plain HTTP from the app's own origin.
+#     That is not a Cribl product API call and needs no policy.
+#   * Saved baseline configurations go to this app's own KV store. App-scoped
+#     paths (`/a/${appId}/kvstore/*`, `/a/${appId}/proxy/*`) are granted
+#     automatically by the AppUser role when an admin shares the app, and
+#     re-declaring them here is explicitly wrong per the platform guide.
+#   * The app makes no external calls at all — see `proxies.yml`.
+#
+# Add an entry only when a genuine Cribl product API call is introduced. Note
+# that `apps upgrade` backfills a sample backend endpoint along with a
+# `/system/info` grant for it; if that happens and no backend is wanted, remove
+# both rather than shipping a permission this app never exercises.
+policies: []

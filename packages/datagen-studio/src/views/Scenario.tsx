@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Collapse, Pill, Spinner, Table, Text, TextArea, TextField, defineColumns } from '@capra/core'
-import { loadIndex, loadVendor } from '../corpus'
+import { loadIndex, loadVendor } from '@cribl-datagen/app-kit/corpus'
 import { SCENARIOS } from '@cribl-datagen/engine/scenarios'
 import { verifyLine } from '@cribl-datagen/engine/generate'
 import { defaultEntities, ROLE_FIELDS, type EntityRole, type EntityValues } from '@cribl-datagen/engine/entities'

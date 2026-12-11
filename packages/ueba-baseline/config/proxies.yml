@@ -1,0 +1,29 @@
+# External API declaration — Cribl Apps platform.
+#
+# Top-level keys are literal `domain:port` pairs (not arbitrary proxy names).
+# Admins see exactly which external endpoints an app will reach at install time.
+#
+# This app declares NOTHING, on purpose.
+#
+# It generates a behavioural baseline and hands it back as a file for a Cribl
+# Datagen source to loop. It never delivers events itself, so it has no
+# external destination to declare. The sibling app (Datagen Studio) does fire
+# point-in-time attack bursts into a Splunk HEC source and declares that host
+# here — this one deliberately does not, because an undeclared-but-unused
+# domain would still show up in the install-time permission review as egress
+# this app can perform.
+#
+# If a future version does deliver the baseline over the wire, declare the
+# destination here as:
+#
+#   my-hec-host.example.com:8088:
+#     paths:
+#       allowlist:
+#         - /services/collector/
+#     headers:
+#       inject:
+#         Authorization: "`Splunk ${kv.hecToken}`"
+#     rejectUnauthorized: true
+#
+# Prefer the `kv.` form over a literal token: the packaged .tgz is a
+# distribution and must not carry a credential.

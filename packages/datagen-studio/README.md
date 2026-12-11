@@ -201,12 +201,8 @@ npm run package
 ```text
 src/
   App.tsx            three routes: browse, reverse, attack scenarios
-  engine/            generation engine — regex synthesis, verification, transport
   views/             one component per route
   components/        sample results, fire panel, scenario composer
-  scenarios.ts       built-in attack chains
-  cribl.ts           platform globals and KV helper
-tools/               offline Python implementation, for bulk generation
 config/
   policies.yml       Cribl API access grants (empty — none requested)
   proxies.yml        external domain declarations (HEC)
@@ -216,6 +212,14 @@ NOTICE
 README.md
 AGENTS.md
 ```
+
+The shared pieces live one level up, outside this package: `packages/engine/` is the
+generation engine (regex synthesis, verification, entity pinning, built-in attack
+chains, transport), `packages/app-kit/` holds the Cribl platform glue (globals, KV
+helper, theme bridge, corpus loading), and `tools/` is the offline Python
+implementation used for bulk generation. A sibling app, `packages/ueba-baseline/`,
+generates the behavioural baseline these attack scenarios are anomalous against,
+drawing on the same identity roster.
 
 ## Versioning And Releases
 

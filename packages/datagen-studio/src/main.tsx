@@ -6,8 +6,8 @@ import '@capra/core/styles.css'
 import '@capra/icons/styles.css'
 import App from './App'
 import './app.css'
-import { installThemeBridge } from './hostTheme'
-import { getCriblBasePath } from './cribl'
+import { installThemeBridge } from '@cribl-datagen/app-kit/hostTheme'
+import { getCriblBasePath } from '@cribl-datagen/app-kit/cribl'
 
 // Install before the first render: CRIBL_APP_LAYOUT can arrive as early as
 // shortly after this document loads, so the listener must already be attached.

@@ -1,0 +1,198 @@
+/*
+ * Layout only — never styles Capra component internals or overrides their
+ * classes. Capra components rarely take a class at all; spacing and margins
+ * happen on the wrapper elements here, not on the components themselves.
+ * Every value is a design token via token(), per the Capra Developer Guide:
+ * a hardcoded color or spacing value is wrong in one of light/dark mode.
+ *
+ * The main content area follows Capra's Setup Config page template: a
+ * 12-column grid with 16px gutters and 16px inline padding, with each module
+ * positioned by `grid-column: span N` rather than by its own width.
+ */
+
+:root {
+  /* Lets browser-painted surfaces (scrollbars, native form controls) follow
+     the shell's theme even before CRIBL_APP_LAYOUT can apply the .dark class. */
+  color-scheme: light dark;
+}
+
+/*
+ * Capra's own Text component sets display:inline in its base styles regardless
+ * of the `as` prop passed to it — `as="div"` changes the tag, not the box type.
+ * Two adjacent Text elements meant to stack otherwise run together on one
+ * line. FORCE__className is the documented escape hatch for exactly this:
+ * styling this app's own layout, not Capra's internals.
+ */
+.text-block {
+  display: block;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* --- Setup Config template: 12-column content grid --- */
+
+.config-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: token('spacing.md');
+  padding: token('spacing.md');
+  align-items: start;
+}
+
+/* Module widths. Named by intent rather than by span count so a layout change
+   is one declaration here, not a hunt through the JSX. */
+.col-full {
+  grid-column: span 12;
+}
+.col-half {
+  grid-column: span 6;
+}
+.col-third {
+  grid-column: span 4;
+}
+.col-two-thirds {
+  grid-column: span 8;
+}
+
+/* Below the template's grid width a 12-column split stops being legible, so
+   every module goes full width rather than compressing to an unusable size. */
+@media (max-width: 900px) {
+  .col-half,
+  .col-third,
+  .col-two-thirds {
+    grid-column: span 12;
+  }
+}
+
+/* --- within-module layout --- */
+
+.field-stack {
+  display: flex;
+  flex-direction: column;
+  gap: token('spacing.md');
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: token('spacing.md');
+}
+
+.toolbar {
+  display: flex;
+  gap: token('spacing.sm');
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* The template's action row: secondary then primary, aligned right. */
+.action-row {
+  display: flex;
+  gap: token('spacing.sm');
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.stack-sm {
+  margin-top: token('spacing.xs');
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: token('spacing.sm');
+}
+
+/* --- parser picker --- */
+
+.parser-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: token('spacing.xs');
+  margin-top: token('spacing.sm');
+}
+
+.parser-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: token('border.default');
+  border-radius: token('radius.md');
+  cursor: pointer;
+  padding: token('spacing.sm');
+}
+.parser-row:hover {
+  background: token('color.background.neutral.default');
+}
+.parser-row[aria-selected='true'] {
+  background: token('color.background.neutral.default');
+  border: token('border.focus');
+}
+.parser-row-meta {
+  display: block;
+}
+
+/* --- statistics read-out --- */
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: token('spacing.md');
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: token('spacing.xs');
+}
+
+.stat-value {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-note {
+  display: block;
+  opacity: 0.75;
+}
+
+/* --- the rendered-event log viewer: not a Capra component (line-numbered
+   monospace log text has no equivalent in the library), styled with tokens
+   like everything else. --- */
+
+.events-log {
+  margin: 0;
+  padding: token('spacing.md');
+  border: token('border.default');
+  border-radius: token('radius.md');
+  background: token('color.background.neutral.default');
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.7;
+  overflow-x: auto;
+  max-height: 420px;
+  overflow-y: auto;
+  white-space: pre;
+}
+.events-log .ln {
+  opacity: 0.5;
+  user-select: none;
+  margin-right: token('spacing.sm');
+}
+.events-log .rare {
+  background: token('color.background.warning.hover');
+}

@@ -1,0 +1,47 @@
+{
+  "name": "cribl-ueba-baseline",
+  "displayName": "UEBA Baseline",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cribl App — generate a learnable behavioural baseline for a set of credentials, so an attack simulation is anomalous relative to a real profile",
+  "author": "Justin Des Lauriers <15069066+jdeslaur@users.noreply.github.com>",
+  "license": "Apache-2.0",
+  "type": "module",
+  "cribl": {
+    "type": "app",
+    "appAuthMode": "policiesOnly"
+  },
+  "tags": {
+    "product": [
+      "stream"
+    ]
+  },
+  "scripts": {
+    "corpus:sync": "node ../../scripts/sync-corpus.mjs",
+    "dev": "vite",
+    "build": "tsc && vite build && apps build",
+    "preview": "vite preview",
+    "package": "apps package",
+    "postpackage": "node ../../scripts/inject-notice.mjs"
+  },
+  "dependencies": {
+    "@capra/core": "^1.24.0",
+    "@capra/dx-tokens-postcss-plugin": "^0.4.0",
+    "@capra/icons": "^1.11.1",
+    "@capra/theme": "^2.0.2",
+    "@cribl-datagen/app-kit": "*",
+    "@cribl-datagen/engine": "*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@cribl/apps": "1.4.0",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.0.10"
+  }
+}

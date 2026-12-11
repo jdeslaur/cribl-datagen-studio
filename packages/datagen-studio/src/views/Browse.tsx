@@ -1,7 +1,7 @@
 /** Browse the corpus: search a parser, generate samples, download the file. */
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, EmptyState, NumberField, Spinner, Text, TextField } from '@capra/core'
-import { loadIndex, loadParser } from '../corpus'
+import { loadIndex, loadParser } from '@cribl-datagen/app-kit/corpus'
 import { buildSamples } from '@cribl-datagen/engine/generate'
 import type { CorpusIndex, CorpusIndexRow, Evaluation, ParserDef } from '@cribl-datagen/engine/types'
 import SampleResult from '../components/SampleResult'

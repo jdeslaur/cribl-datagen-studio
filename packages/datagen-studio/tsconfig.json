@@ -20,6 +20,6 @@
   // app rather than through a declaration build. Its tests are excluded: they
   // import `vitest`, which is a workspace-root devDependency and deliberately
   // not one of this app's. `npm run typecheck` at the root covers those.
-  "include": ["src", "vite.config.ts", "../engine/src"],
+  "include": ["src", "vite.config.ts", "../engine/src", "../app-kit/src"],
   "exclude": ["../engine/src/**/*.test.ts"]
 }

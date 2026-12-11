@@ -17,7 +17,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Alert, Button, NumberField, Pill, SelectField, Table, Text, TextField, defineColumns } from '@capra/core'
-import { inPlatform } from '../cribl'
+import { inPlatform } from '@cribl-datagen/app-kit/cribl'
 import {
   TRANSPORTS,
   deliver,
