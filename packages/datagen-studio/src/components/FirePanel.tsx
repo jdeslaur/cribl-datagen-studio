@@ -26,8 +26,8 @@ import {
   transportById,
   type DeliveryResult,
   type OutboundRequest,
-} from '../engine/transport'
-import type { ScenarioEvent } from '../engine/scenario'
+} from '@cribl-datagen/engine/transport'
+import type { ScenarioEvent } from '@cribl-datagen/engine/scenario'
 
 function download(name: string, text: string) {
   const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
@@ -195,7 +195,13 @@ export default function FirePanel({
             </strong>
           </Alert>
           {/* Partial delivery is a real outcome and is not rounded up to success. */}
-          <Table columns={resultColumns} visibleColumns={['request', 'outcome']} items={resultRows} density="compact" />
+          <Table
+            aria-label="Per-request delivery outcome"
+            columns={resultColumns}
+            visibleColumns={['request', 'outcome']}
+            items={resultRows}
+            density="compact"
+          />
           {failedReqs.some((r) => r.error) && (
             <Pill appearance="default" variant="outline">
               A network-level error here is indistinguishable from a CORS rejection in the browser.

@@ -1,49 +1,26 @@
 {
-  "name": "cribl-datagen-studio",
-  "displayName": "Datagen Studio",
+  "name": "cribl-datagen-workspace",
   "private": true,
-  "version": "1.0.0",
-  "description": "Cribl App — reverse-engineer source logs from parser definitions and generate datagen sample files",
+  "version": "0.0.0",
+  "description": "Workspace root: the shared generation engine plus the Cribl apps built on it",
   "author": "Justin Des Lauriers <15069066+jdeslaur@users.noreply.github.com>",
   "license": "Apache-2.0",
   "type": "module",
-  "cribl": {
-    "type": "app",
-    "appAuthMode": "policiesOnly",
-    "createAppScriptVersion": "1.5.0"
-  },
-  "tags": {
-    "product": [
-      "stream"
-    ]
-  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "corpus": "python3 -I tools/export_corpus.py public/corpus && python3 -I tools/export_mitre.py public/corpus",
-    "dev": "vite",
-    "build": "tsc && vite build && apps build",
-    "preview": "vite preview",
+    "corpus": "python3 -I tools/export_corpus.py corpus && python3 -I tools/export_mitre.py corpus && node scripts/sync-corpus.mjs",
+    "corpus:sync": "node scripts/sync-corpus.mjs",
+    "dev": "npm run dev --workspace=cribl-datagen-studio --",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "apps package",
-    "postpackage": "node scripts/inject-notice.mjs"
-  },
-  "dependencies": {
-    "@capra/core": "^1.24.0",
-    "@capra/dx-tokens-postcss-plugin": "^0.4.0",
-    "@capra/icons": "^1.11.1",
-    "@capra/theme": "^2.0.2",
-    "@eslint-community/regexpp": "^4.12.1",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "react-router-dom": "^7.18.7"
+    "build": "npm run build --workspaces --if-present",
+    "package": "npm run package --workspaces --if-present"
   },
   "devDependencies": {
-    "@cribl/apps": "1.4.0",
     "@types/node": "^24.10.1",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitejs/plugin-react": "^6.0.1",
     "typescript": "~5.9.3",
-    "vite": "^8.0.10",
     "vitest": "^4.1.11"
   }
 }

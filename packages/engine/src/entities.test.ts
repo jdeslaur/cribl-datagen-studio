@@ -1,11 +1,12 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { corpusDir } from './corpusDir'
 import { describe, expect, it } from 'vitest'
 import { buildLine } from './generate'
 import { createContext, defaultEntities, entityReport, scenarioClocks } from './entities'
 import type { ParserDef } from './types'
 
-const CORPUS = join(process.cwd(), 'public', 'corpus', 'v')
+const CORPUS = join(corpusDir(), 'v')
 
 function load(vendorFile: string): ParserDef[] {
   return JSON.parse(readFileSync(join(CORPUS, vendorFile), 'utf8')) as ParserDef[]

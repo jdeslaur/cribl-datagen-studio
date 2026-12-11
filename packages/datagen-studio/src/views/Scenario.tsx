@@ -11,9 +11,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Collapse, Pill, Spinner, Table, Text, TextArea, TextField, defineColumns } from '@capra/core'
 import { loadIndex, loadVendor } from '../corpus'
-import { SCENARIOS } from '../scenarios'
-import { verifyLine } from '../engine/generate'
-import { defaultEntities, ROLE_FIELDS, type EntityRole, type EntityValues } from '../engine/entities'
+import { SCENARIOS } from '@cribl-datagen/engine/scenarios'
+import { verifyLine } from '@cribl-datagen/engine/generate'
+import { defaultEntities, ROLE_FIELDS, type EntityRole, type EntityValues } from '@cribl-datagen/engine/entities'
 import {
   orderedEvents,
   runScenario,
@@ -22,8 +22,8 @@ import {
   type Scenario,
   type ScenarioEvent,
   type ScenarioRun,
-} from '../engine/scenario'
-import type { Evaluation, ParserDef } from '../engine/types'
+} from '@cribl-datagen/engine/scenario'
+import type { Evaluation, ParserDef } from '@cribl-datagen/engine/types'
 import FirePanel from '../components/FirePanel'
 import Composer, { blankScenario, loadCustomScenarios, saveCustomScenarios } from '../components/Composer'
 

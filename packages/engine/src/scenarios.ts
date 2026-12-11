@@ -12,7 +12,7 @@
  * Steps sharing a category deliberately resolve to the same product — two
  * endpoint steps come from one EDR, not two.
  */
-import type { Scenario } from './engine/scenario'
+import type { Scenario } from './scenario'
 
 export const SCENARIOS: Scenario[] = [
   {

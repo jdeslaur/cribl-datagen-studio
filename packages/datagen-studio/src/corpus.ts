@@ -2,7 +2,7 @@
  * Corpus access. The search index loads up front (~840 KB); full definitions
  * load per vendor on demand (~6.8 MB total) and are cached for the session.
  */
-import type { CorpusIndex, ParserDef } from './engine/types'
+import type { CorpusIndex, ParserDef } from '@cribl-datagen/engine/types'
 
 // Relative so it resolves under whatever base path the pack is served from.
 const ROOT = new URL('corpus/', new URL(import.meta.env.BASE_URL, window.location.href)).href

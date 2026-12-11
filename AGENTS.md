@@ -1,582 +1,67 @@
-<!-- @cribl/apps:managed:begin -->
-# Cribl App Platform Developer Guide
+# Workspace developer notes
 
-## Versioning
+This is the **workspace root**, not an app. It holds the shared generation
+engine, the offline Python tooling, the parser corpus, and one or more Cribl
+apps built on top of them.
 
-`npm run package` increments your app version before creating the archive. By default, it increments the patch version, for example `1.0.0` to `1.0.1`.
+Each app under `packages/` has its **own** `AGENTS.md` and `CLAUDE.md`
+containing the platform-managed Cribl App Platform Developer Guide — read the
+app's copy before doing platform work in that app, and run
+`npx apps upgrade` **from inside the app package**, never from here. This file
+is workspace-level and is not managed by that command.
 
-Use these flags to choose a different version bump:
+The generic `Cursor_Projects/AGENTS.md` at the workspace parent describes the
+**older Cribl Pack model** and is wrong for these apps. Prefer this file and
+the per-app managed guides.
 
-- `npm run package -- --minor` increments the minor version and resets patch to `0`.
-- `npm run package -- --major` increments the major version and resets minor and patch to `0`.
-- `npm run package -- --version X.Y.Z` sets the exact version.
+## Layout
 
-## Author
-
-The `author` field in `package.json` is shown as the app's publisher in the Cribl Marketplace. An app created without an author starts with `"author": ""`. If `author` is empty or missing, fill it in before the app is deployed:
-
-- You can try running `git config user.name` and `git config user.email`, then set `author` to `Name <email>`, for example `"author": "Jane Doe <jane@example.com>"`.
-- If they return nothing, ask the developer for their name and email.
-
-## Logo
-
-Your app can ship a custom logo, which Cribl shows in place of the default App icon. The logo is optional: an app without one shows the default App icon.
-
-- Add the logo as `logo.png` at the project root, not in `public/` or `config/`. `npm run package` packs it where the platform reads it from.
-- It must be a PNG of at most 2 MiB (2,097,152 bytes) and at most 350 × 350 pixels.
-- `npm run package` checks the logo against these limits and fails with an error naming the problem. Live preview runs the same check.
-- To change or remove the logo, replace or delete `logo.png` and ship a new version. Upgrading to a version without `logo.png` restores the default App icon.
-
-## Global Variables
-
-The following are set on `window` automatically when your app runs inside Cribl. They are read-only and always present — do **NOT** define, assign, or polyfill them in your app code, Vite config, or environment files.
-
-| Variable | Example | Description |
-|---|---|---|
-| `CRIBL_API_URL` | `https://localhost:9000/api/v1` | Base URL for all Cribl API calls |
-| `CRIBL_BASE_PATH` | `/app-ui/my-app` | The base path your app is mounted at |
-
-## How to Get User Info
-
-Your app can read basic identity and profile info for the currently signed-in Cribl user via `window.getCriblUser()`. It returns a Promise that resolves to:
-
-| Field | Type | Always present? |
-|---|---|---|
-| `id` | `string` | yes |
-| `username` | `string` | yes |
-| `email` | `string` | no |
-| `firstName` | `string` | no |
-| `lastName` | `string` | no |
-| `initials` | `string` | no |
-
-Example:
-
-```js
-const user = await window.getCriblUser();
-console.log(`Hello, ${user.firstName ?? user.username}!`);
+```text
+packages/
+  engine/              @cribl-datagen/engine — shared, platform-agnostic
+    src/               regex synthesis, verification, entities, scenarios, transport
+                       consumed as TypeScript SOURCE; no build step, no dist/
+  datagen-studio/      Cribl app: browse the corpus, reverse a parser, fire scenarios
+    config/            policies.yml, proxies.yml
+    public/corpus/     synced copy of /corpus (generated, gitignored)
+    AGENTS.md          platform-managed guide for this app
+tools/                 offline Python implementation, for bulk generation
+corpus/                canonical exported corpus (generated, gitignored)
+samples/               committed example output
+scripts/
+  sync-corpus.mjs      copies /corpus into each app's public/
+  inject-notice.mjs    adds LICENSE + NOTICE to a packaged .tgz
+LICENSE, NOTICE        single canonical copies, shared by every app
 ```
 
-The result is memoized — subsequent calls return the same resolved Promise. `getCriblUser` is read-only; do not redefine it.
+### Commands
 
-## How API Calls Work (Fetch Proxy)
-
-Your app runs inside a sandboxed iframe. The platform **automatically intercepts all `fetch()` calls** to `CRIBL_API_URL` and proxies them through the parent window. This is transparent to your code — just use `fetch()` normally.
-
-**What the proxy does for you:**
-- Injects authentication headers (your app never sees or handles auth tokens)
-- Rewrites URLs to scope requests to your app
-- Streams responses back to your app
-
-**What this means for your code:**
-- Use `fetch()` as normal — it just works
-- You do NOT need to handle authentication
-- You cannot override or replace `window.fetch` (it is locked)
-- Requests that don't target `CRIBL_API_URL` are passed through directly (no proxy)
-
-### URL Rewriting Rules
-
-The proxy applies these rewrites automatically:
-
-| What you call | What actually happens | Why |
-|---|---|---|
-| `fetch(CRIBL_API_URL + '/kvstore/my-key')` | Rewritten to `/api/v1/a/{yourAppId}/kvstore/my-key` | Scopes KV store access to your app |
-| `fetch(CRIBL_API_URL + '/proxy/some/path')` | Rewritten to `/api/v1/a/{yourAppId}/proxy/some/path` | Scopes proxy calls to your app |
-| `fetch('https://api.example.com/data')` | Rewritten to `/api/v1/a/{yourAppId}/proxy/api.example.com/data` | External calls are routed through the platform proxy |
-| `fetch(CRIBL_API_URL + '/search/jobs')` | Passed through as-is | Standard API calls are not rewritten |
-
-**Important:** Your app cannot access other apps' resources. Any request targeting a different app ID will be rejected.
-
-### Request Timeout
-
-Proxied requests time out after **30 seconds** if no response is received. Use `AbortController` if you need to cancel requests earlier.
-
-## Confirming Destructive Operations
-
-Cribl API calls act on real customer configuration and data. Some are **volatile** — they remove or irreversibly overwrite state — and have caused apps to delete things users did not expect. **Always confirm with the user before performing a volatile operation, and never trigger one automatically (e.g. on page load, render, or a background timer).**
-
-**Volatile operations that require confirmation:**
-- **`DELETE` requests** — always. This includes deleting KV store keys, config resources (inputs, outputs, pipelines, routes, lookups, etc.), and any collection or child resource.
-- **`PUT` / `POST` / `PATCH` requests that overwrite or replace** existing configuration or data (e.g. replacing a pipeline definition, bulk-updating routes).
-
-**How to confirm:**
-- Require an explicit, deliberate user action (a button click) to start the operation — do not act on implicit signals.
-- Before calling the API, show a confirmation prompt that names **exactly what will be affected** (the resource name/id and the action) and warns when the action cannot be undone.
-- After the operation, report the outcome (success or failure) back to the user.
-
-Read-only operations (`GET`) never need confirmation.
-
-## Platform APIs
-
-API endpoint definitions are available in `openapi.json` (if downloaded during project setup).
-
-### Key-Value Store
-
-**Do NOT use browser storage — `localStorage`, `sessionStorage`, `IndexedDB`, or cookies — for app data.** Your app runs in a sandboxed iframe where browser storage is unreliable (it can be partitioned, cleared, or blocked by the browser or platform) and is never shared across users, devices, or sessions. **Use the app-scoped KV store below for all persistence** — user preferences, app state, cached results, and any data that must survive a reload.
-
-Each app has a scoped KV store. Use `CRIBL_API_URL` as the base — the proxy handles scoping.
-
-| Operation | Method | URL | Body |
-|---|---|---|---|
-| Get | GET | `CRIBL_API_URL + '/kvstore/the/path/to/key'` | — |
-| Set | PUT | `CRIBL_API_URL + '/kvstore/the/path/to/key'` | value |
-| Delete | DELETE | `CRIBL_API_URL + '/kvstore/the/path/to/key'` | — |
-| List keys | POST | `CRIBL_API_URL + '/kvstore/keys'` | `{ prefix: 'my/key/prefix' }` |
-
-### Config Group Context
-
-Cribl REST API endpoints that don't begin with `/system/` are contextual and can be called in the context of a config group using the prefix `/m/:groupId`. Config groups can be listed using the `/master/groups` endpoint.
-
-Endpoints beginning with `/search/` should ALWAYS use `groupId` set to `default_search` — for example: `/m/default_search/search/jobs`. Never use any other group ID for search endpoints.
-
-When asked to build a feature, always inspect Cribl REST APIs and understand the context of the request before starting to build.
-
-### External API Calls
-
-To call external APIs, just use `fetch()` with the full URL. The platform will automatically route these through your app's proxy endpoint. The external domain must be declared in your app's `config/proxies.yml`.
-
-### proxies.yml — External Domain Configuration
-
-Your app must declare every external domain it needs to access in `config/proxies.yml`. This file lives in your project's `config/` directory and gets packaged with your app. Admins can see exactly which external endpoints your app communicates with at install time.
-
-**Schema:**
-
-```yaml
-# config/proxies.yml
-# Top-level keys are domain:port pairs (port optional, defaults to 443)
-
-api.openai.com:
-  timeout: 10000          # Optional: request timeout in ms (1000–120000, default 30000)
-
-  # Optional: verify the upstream TLS certificate chain. Defaults to `true`.
-  # Set to `false` only when targeting trusted internal endpoints that present
-  # self-signed or otherwise untrusted certificates.
-  rejectUnauthorized: true
-
-  paths:                   # Optional: control which URL paths are allowed
-    allowlist:             # Prefix match — request path must start with one of these
-      - /v1/chat/
-      - /v1/models
-    blocklist:             # Prefix match — these paths are always blocked (takes precedence over allowlist)
-      - /v1/admin/
-
-  headers:                 # Optional: control header forwarding and injection
-    inject:                # Headers to add to every outgoing request to this domain
-      x-api-key: "'static-key'"
-      Authorization: "'Bearer ' + kv.openaiApiKey"
-      x-custom: kv.myHeaderValue
-    allowlist:             # Only forward these headers from the original request (supports wildcards)
-      - content-type
-      - accept
-      - x-custom-*
-    blocklist:             # Never forward these headers (takes precedence, supports wildcards)
-      - x-internal-*
+```bash
+npm install                                      # links workspace packages
+CORPUS_DIR=/path/to/definitions npm run corpus    # export + sync (run once)
+npm run dev                                       # proxies to datagen-studio
+npm run test                                      # engine suites, from the root
+npm run typecheck                                 # every package, incl. tests
+npm run build                                     # all apps
 ```
 
-**Header injection expressions** support:
-- String literals: `"'my-static-value'"`
-- KV store lookups: `kv.mySecretKey` (resolves encrypted KV values at request time)
-- Concatenation: `"'Bearer ' + kv.apiToken"`
-
-**Security notes:**
-- Sensitive headers (`cookie`, `authorization`, `proxy-authorization`, `host`, `connection`, `transfer-encoding`) are always stripped from the original request before forwarding — use `headers.inject` to set auth headers instead
-- The platform validates target domains against SSRF protections (private/reserved IPs are blocked)
-- Requests are rate-limited per app (100 requests/minute)
-- All proxied requests use HTTPS
-- Upstream TLS certificates are verified by default (`rejectUnauthorized: true`). Disable only for trusted internal endpoints with self-signed certs.
-
-**Example — minimal config for a single API:**
-
-```yaml
-# config/proxies.yml
-api.example.com:
-  headers:
-    inject:
-      Authorization: "'Bearer ' + kv.apiKey"
-```
-
-**Example — multiple domains with path restrictions:**
-
-```yaml
-# config/proxies.yml
-api.openai.com:
-  timeout: 60000
-  paths:
-    allowlist:
-      - /v1/chat/completions
-      - /v1/embeddings
-  headers:
-    inject:
-      Authorization: "'Bearer ' + kv.openaiKey"
-
-hooks.slack.com:
-  paths:
-    allowlist:
-      - /services/
-  headers:
-    inject:
-      Content-Type: "'application/json'"
-```
-
-**How it connects to fetch:** When your app calls `fetch('https://api.openai.com/v1/chat/completions', ...)`, the platform rewrites this to `/api/v1/a/{yourAppId}/proxy/api.openai.com/v1/chat/completions`, looks up `api.openai.com` in your `proxies.yml`, validates the path, injects headers, and forwards the request.
-
-### policies.yml — Product API Access Configuration
-
-Your app can declare which Cribl product API paths it needs to access in `config/policies.yml`. This file lives in your project's `config/` directory and gets packaged with your app. Admins can see exactly which platform resources your app requires at install time.
-
-When an admin shares your app with a user, the declared policies are automatically granted to that user for the duration of any request made through your app. Treat `policies.yml` as the complete list of Cribl API paths your app can reach — do not rely on the signed-in user's own role permissions (see **Authorize with policiesOnly** below).
-
-**Schema:**
-
-```yaml
-# config/policies.yml
-policies:
-  - object: '/system/lookups'       # Cribl product API path
-    actions: ['GET']                 # HTTP methods: GET, POST, PUT, PATCH, DELETE, or ['*'] for all
-  - object: '/products/stream/groups'
-    actions: ['GET']
-```
-
-**Rules:**
-- Only declare paths your app genuinely needs — admins review these at install time
-- App-scoped paths (`/a/${appId}/kvstore/*`, `/a/${appId}/proxy/*`) are granted automatically via the AppUser role when an admin shares your app — do not redeclare them here
-
-**Worker (`/w/:wid`) vs group (`/m/:gid`) paths:** Some APIs are available at both `/w/:wid/...` and `/m/:gid/...`. Each prefix is a separate policy `object`.
-
-- **App calls `/m/:gid/...`:** Declare those paths only.
-- **App calls `/w/:wid/...`:** Declare those paths **and** the matching `/m/:gid/...` paths. Worker API requests are authorized against the group-equivalent path.
-
-**Example:**
-
-```yaml
-# config/policies.yml
-policies:
-  - object: '/system/lookups'
-    actions: ['GET']
-  - object: '/products/stream/groups'
-    actions: ['GET']
-  - object: '/products/stream/groups/*'
-    actions: ['GET'] # Required for matching child group paths
-  - object: '/m/:gid/system/projects/*'
-    actions: ['*'] # Wildcard: all methods for matching project paths
-```
-
-**Path matching:** Declaring `/products/stream/groups` covers that exact collection path only. If your app reads individual groups, include `/products/stream/groups/*` or `/products/stream/groups/:gid`; otherwise group results can be empty.
-
-**How it works:** When your app calls `fetch('/api/v1/system/lookups')`, the platform rewrites this to `/api/v1/a/{yourAppId}/system/lookups`, checks that `GET /system/lookups` is declared in your `policies.yml`, and grants access if the requesting user was shared the app by an admin.
-
-**Live preview:** editing `config/policies.yml`, `config/proxies.yml`, `config/schedules.yml`, or `package.json` while running `npm run dev` reloads the app automatically so your changes take effect without a manual refresh.
-
-### Authorize with policiesOnly
-
-New apps use the recommended **`policiesOnly`** authorization mode, which Cribl shows as **Strict mode** on the app's **Permissions** settings tab: the app can call only the Cribl product API paths declared in `config/policies.yml`, and the signed-in user's own role permissions are not available to the app.
-
-**What this means for you:** every Cribl product API path your app calls — frontend or backend — must have a matching entry in `config/policies.yml`. Write your app as if any undeclared path returns `403 Forbidden`, even when the signed-in user has that permission in their own role. A call that succeeds today only because of the user's own role is a bug that will surface as a `403`. Declare paths as you add API calls rather than discovering gaps later.
-
-**Older apps** may still use the signed-in user's own permissions in addition to `policies.yml`. An admin can turn **Strict mode** on or off for an installed app from that **Permissions** tab, so if users report that an app lost access, check whether an admin turned Strict mode on. Write every new app against `policies.yml` alone, under `policiesOnly`.
-
-## Backend Endpoints
-
-Your app can ship server-side HTTP handlers that run on the Cribl platform, alongside (or instead of) the frontend. Declare them in `config/backend.yml`:
-
-```yaml
-# config/backend.yml
-runtime: js
-endpoints:
-  - name: hello
-    script: backend/hello.ts
-    # timeout: 30   # optional execution timeout in seconds (1–900, default 30)
-    # memory: 256   # optional memory ceiling in MB (1–1024, default 256)
-```
-
-Each `script` is an ESM module exporting an async `onRequest(request, context)` that returns a `Response`:
-
-```ts
-// backend/hello.ts
-import { greeting } from './net.js';
-
-export async function onRequest(request: Request, context: { appId: string }): Promise<Response> {
-  const res = await fetch('/api/v1/system/info'); // Cribl API — must be granted in policies.yml
-  const info = await res.json();
-  return new Response(JSON.stringify({ message: greeting(context.appId), info }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-```
-
-Write endpoints as modern ESM — npm dependencies and relative imports (`./net.js`) are welcome. `npm run build` runs **`apps build`**, which bundles each endpoint into one self-contained CommonJS file under `backend-build/`. This is required: the platform fuses each endpoint at deploy time and does **not** resolve npm packages or relative files itself, so an unbundled `import` would fail at invocation. `node:*` builtins are left external and are available at runtime. Each bundle must stay under 5 MB.
-
-Endpoints are type-checked by `tsconfig.backend.json`, which `tsconfig.json` references — so `npm run build`'s `tsc -b` catches type errors in `backend/` before bundling. The bundle is always emitted as `.js` (a `backend/hello.ts` builds to `backend-build/backend/hello.js`) because it is generated CommonJS, not TypeScript; `apps package` rewrites the packed manifest's `script` to match. `backend-build/` is git-ignored build output — never edit it.
-
-`apps build` loads each finished bundle to verify it really exports `onRequest`, which means your endpoint's **module top-level code runs during the build**. Keep top-level scope to declarations and imports; do the work that needs config, network, or secrets inside `onRequest`, not at module scope.
-
-Inside a handler, `fetch()` reaches the Cribl API with relative paths (e.g. `/api/v1/system/info`) and any external domain declared in `proxies.yml`. Invoke a deployed endpoint at `/api/v1/a/{yourAppId}/endpoints/{name}`.
-
-**Permissions are not declared in `backend.yml`** — it is compute-shape only. Cribl API access lives in `config/policies.yml` and external egress in `config/proxies.yml`; both apply app-wide, to the frontend and every backend endpoint alike. Grant a backend endpoint's Cribl API calls the same way you grant the frontend's.
-
-**If your app is frontend-only, delete:**
-- `config/backend.yml`
-- `backend/*`
-- `tsconfig.backend.json`, and its entry in root `tsconfig.json`'s `references`
-- `config/schedules.yml` — schedules are only ever cron calls to a backend endpoint; with no backend the platform never reads this file
-
-Leave the `apps build` step in `package.json` — it's a no-op without a manifest, and removing it breaks a backend added later.
-
-### Lifecycle Hooks (hooks.upgrade / hooks.uninstall)
-
-Your app's backend can also declare handlers the platform calls automatically on two lifecycle
-events — never over HTTP, and never on a cron. Declare them in `config/backend.yml` alongside (or
-instead of) `endpoints`:
-
-```yaml
-# config/backend.yml
-runtime: js
-hooks:
-  upgrade:
-    script: backend/onUpgrade.ts
-    # timeout: 30   # optional execution timeout in seconds (1–300, default 30)
-    # memory: 256   # optional memory ceiling in MB (1–1024, default 256)
-  uninstall:
-    script: backend/onUninstall.ts
-    # timeout: 30   # optional execution timeout in seconds (1–60, default 30)
-    # memory: 256   # optional memory ceiling in MB (1–1024, default 256)
-```
-
-A hooks-only app — no `endpoints` at all — is valid: declare at least one of `hooks.upgrade` or
-`hooks.uninstall` and omit `endpoints` entirely. `hooks`, like `endpoints`, is optional, but the app
-must declare at least one of the two.
-
-Each hook `script` exports the same `onRequest(request, context)` shape an endpoint does, and builds
-through the identical `npm run build` → `apps build` pipeline: bundled into one self-contained
-CommonJS file under `backend-build/`, inlining npm dependencies and relative imports, staying under
-5 MB. The hook names (`upgrade`, `uninstall`) are reserved by the platform — you never choose or
-route to them yourself.
-
-**When each hook runs:**
-- **`upgrade`** — once per upgrade, as soon as the new backend version is live. While the platform
-  still owes your app this hook — from the start of the upgrade's deployment until the hook
-  finishes — the app's `endpoints` are refused with a retryable `503` and its scheduled runs are
-  refused too, so a migration does not run underneath live traffic. Both resume the moment the hook
-  finishes, whether it succeeded or failed. Use it for data migrations against the app's own KV
-  store or external state. The hold is not a lock you can rely on: it lives only in the Leader's
-  memory, so a Leader restart mid-upgrade drops both the pending hook and the hold. Write the
-  migration to tolerate the old and the new data shape anyway, or converge lazily on read.
-- **`uninstall`** — once, before the app's files, roles, secret mappings, and KV store are removed.
-  Use it to clean up anything outside the app's own KV store that uninstall would otherwise orphan
-  (external resources, third-party subscriptions, etc.) — the platform tears down KV state for you.
-
-**Request payload:** the platform `POST`s a JSON body to the hook's `onRequest`, the same way it
-does for an endpoint HTTP request or a scheduled call:
-
-```jsonc
-// hooks.upgrade
-{ "event": "upgrade", "appId": "my-app", "fromVersion": "1.2.0", "toVersion": "1.3.0", "triggeredAt": "2026-01-01T00:00:00.000Z" }
-// hooks.uninstall
-{ "event": "uninstall", "appId": "my-app", "version": "1.3.0", "triggeredAt": "2026-01-01T00:00:00.000Z" }
-```
-
-**Response contract:** a `2xx` response means the hook succeeded; anything else (non-2xx status, a
-thrown error, or exceeding the configured `timeout`) means it failed:
-- A failed `upgrade` hook is logged on the Leader and nothing more. The upgrade itself has already
-  completed, and a failed hook never holds your app's traffic: the `503` is lifted as soon as the
-  hook returns, so the app keeps serving the new version and its schedules fire again. The platform
-  never retries the hook — there is no state for it to roll back to. Detecting and recovering from a
-  half-applied migration is your app's own responsibility.
-- A failed `uninstall` hook does not stop the uninstall by default. The hook always runs before
-  teardown when the app's backend is deployed — `force` never skips it — and `force` is the default
-  for `DELETE /api/v1/apps/{id}`, so a failure is logged on the Leader and the teardown proceeds
-  anyway. A caller that passes `force=false` gets the uninstall refused with a `502` and the app left
-  wholly intact. Don't rely on either behaviour from your app's own code.
-
-**Hooks must be idempotent.** A hook can be invoked more than once over an app's life: every
-upgrade to a new version calls `upgrade` again, and an uninstall refused by a failed hook under
-`force=false` leaves the app installed, so the next uninstall attempt calls `uninstall` again. Write
-both so a repeat call converges to the same end state rather than double-applying a change.
-
-**Permissions are the same as your endpoints.** A hook's `fetch()` calls are authorized the same way
-an endpoint's are — through `config/policies.yml` for the Cribl API and `config/proxies.yml` for
-external egress, both app-wide. A hook never gets the invoking admin's own permissions, only what the
-app itself declares.
-
-**Callback rate limit.** Every `fetch()` a hook (or an endpoint) makes back into the Cribl API counts
-against the same per-installation callback limit — 50 requests/minute by default
-(`apps.appBackendMaxCallbacksPerInstallation`), operator-tunable. A hook that needs to touch many KV
-entries will blow through that limit with one request per key; use the bulk KV operations instead:
-
-| Operation | Method | URL | Body |
-|---|---|---|---|
-| Scan a page of entries | POST | `/api/v1/kvstore/scan` | `{ prefix: 'my/key/prefix', cursor, limit }` — one **page** of `{ key, value }` entries, not the whole prefix |
-| Bulk write | POST | `/api/v1/kvstore/bulk` | a JSON array of `{ key, value }` entries, written in one call |
-
-(Relative paths, as everywhere else in a backend handler — `CRIBL_API_URL` is a frontend-only
-global and the app context comes from the hook's own token.)
-
-`scan` is **cursor-paginated**; it does not return the whole prefix in one call. It answers
-`{ items, count, nextCursor }` — `items` is this page's `{ key, value }` entries in ascending key
-order, `count` is the total the whole prefix would return (not this page's size), and `nextCursor`
-is present **only while more entries remain**. To read a prefix in full, loop: pass the previous
-response's `nextCursor` back as `cursor`, and stop only when `nextCursor` is absent. `limit` caps a
-page at 1000 entries by default (a larger value is clamped to 10000), and a page also closes at
-4 MiB of accumulated value bytes — so a page shorter than `limit` does **not** mean you are done,
-only a missing `nextCursor` does. Treat `nextCursor` as opaque: pass it back verbatim, never
-construct or parse one. Encrypted values are omitted from both `items` and `count`.
-
-`bulk` takes a JSON array of `{ key, value }` objects — at most 10000 per request, duplicate keys
-rejected with a `400`, and no `?encrypted=true` support (an encrypted entry has to be written one
-at a time with `PUT /api/v1/kvstore/{key}`).
-
-Migrating many KV entries in an `upgrade` hook: `scan` the old-shape keys a page at a time,
-transform the page in memory, `bulk`-write the new shape, then follow `nextCursor` and repeat until
-it is absent — a couple of requests per page instead of one `GET`/`PUT` pair per key. Ignoring
-`nextCursor` silently leaves every entry past the first page unmigrated.
-
-**If your app declares neither hook,** omit `hooks` from `config/backend.yml` entirely — there is no
-empty-object placeholder to leave behind.
-
-### Scheduled Functions (schedules.yml)
-
-Backend endpoints can also run on a cron, via the platform Schedule API. Schedules require a
-backend — if your app is frontend-only, delete `config/schedules.yml` too. There is no `onSchedule`
-handler and no `schedule:` field on an endpoint in `config/backend.yml` — a schedule is just an
-automatic call to an endpoint you already declared there. The platform POSTs a JSON body to the
-endpoint's `onRequest` at fire time, the same handler it uses for HTTP requests.
-
-Three paths, do not mix them up:
-- **Authoring / scaffold:** `config/schedules.yml` — same pattern as `config/policies.yml` and `config/proxies.yml`.
-- **Pack `.tgz`:** `default/schedules.yml` (the packer copies `config/schedules.yml` here automatically).
-- **Installed on the Leader:** `default/<appId>/schedules.yml`. This is the Leader's installed view — never write this path in your project.
-
-Top-level keys in `config/schedules.yml` are schedule ids. Each record has `endpoint`, `cronSchedule`
-(five-field UTC cron), and an optional `bodyExpression` (a JS expression evaluated at fire time; its
-result is POSTed as the body). Do **not** nest an `id:` field inside a record — the top-level key is
-the id. Up to 10 schedules per app.
-
-```yaml
-# config/schedules.yml
-tick:
-  endpoint: tick
-  cronSchedule: '0 * * * *'
-  # bodyExpression: '{ scheduleId, scheduledFor }'
-```
-
-**Do NOT:**
-- Add an `onSchedule` handler — endpoints export only `onRequest`.
-- Add `schedule:` (or cron) to an endpoint in `config/backend.yml` — it stays compute-shape only.
-- Write `default/<appId>/schedules.yml` in your project — that path belongs to the installed app on the Leader.
-
-## React Router
-
-When using React Router, set the basename to `window.CRIBL_BASE_PATH`:
-
-```jsx
-<BrowserRouter basename={window.CRIBL_BASE_PATH}>
-```
-
-## Navigation
-
-The platform synchronizes navigation between your app and the parent Cribl UI. If you use `history.pushState()` or `history.replaceState()`, the parent URL bar will update to reflect your app's current route. Navigation changes from the parent are also forwarded to your app as `popstate` events.
-
-### Linking Out of Your App
-
-Your app runs in a sandboxed iframe, so to leave the app, set `target="_top"` (current tab) or `target="_blank"` (new tab) explicitly.
-
-**Recommended for internal navigation: use a client-side router** (React Router, Vue Router, TanStack Router, etc.) configured with `basename={window.CRIBL_BASE_PATH}`, and navigate with the router's `<Link>` (or equivalent). You get SPA-style transitions, automatic integration with the platform's URL sync, and no risk of the absolute-path pitfall in **Avoid** plain `<a>` tags.
-
-| Intent | Markup |
-|---|---|
-| Stay inside your app (recommended) | `<Link to="/page">` from your router, with `basename={window.CRIBL_BASE_PATH}` |
-| Leader UI, current tab | `<a href="/search/jobs/123" target="_top">` |
-| Leader UI, new tab | `<a href="/search/jobs/123" target="_blank">` |
-| External URL, current tab | `<a href="https://docs.cribl.io/..." target="_top">` |
-| External URL, new tab | `<a href="https://docs.cribl.io/..." target="_blank">` |
-
-**Live preview (`npm run dev`):** absolute paths resolve against your dev server, not the Leader UI, so `target="_top"` won't reach Cribl. Test those in installed mode.
-
-## Theming (Light and Dark Mode)
-
-The Cribl shell owns the theme — the user toggles light/dark in the Cribl account menu, and your app follows. **Do NOT build your own theme switcher, and do not persist a theme of your own.** Your app must work in both themes.
-
-Your app runs in a cross-origin sandboxed iframe and cannot read the host's DOM, so the platform pushes the theme to you:
-
-| Channel | What it is | When it arrives |
-|---|---|---|
-| `CRIBL_APP_LAYOUT` postMessage, `theme: 'light' \| 'dark'` | The source of truth. Theme your UI from this. | Shortly after your document loads, and again on every toggle |
-| `prefers-color-scheme` inside your iframe | The host makes this track the **Cribl** theme instead of the OS. A first-paint hint only. | At first paint, before your JS runs |
-
-### Apply the theme from `CRIBL_APP_LAYOUT`
-
-`@capra/theme` puts the light tokens on `:root` and the dark overrides under a `.dark` class, so re-theming the whole app is a single class toggle. Install this once at startup, before you render:
-
-```ts
-// src/host-theme.ts
-export type HostTheme = 'light' | 'dark';
-
-/** Applies the Cribl shell's theme to this document. Returns a teardown fn. */
-export function installThemeBridge(onTheme?: (theme: HostTheme) => void): () => void {
-  const onMessage = (event: MessageEvent) => {
-    if (event.source !== window.parent) return; // any frame can post to yours
-    const data = event.data as { type?: string; theme?: HostTheme } | null;
-    if (data?.type !== 'CRIBL_APP_LAYOUT') return;
-    if (data.theme !== 'light' && data.theme !== 'dark') return;
-    document.body.classList.toggle('dark', data.theme === 'dark');
-    onTheme?.(data.theme);
-  };
-
-  window.addEventListener('message', onMessage);
-  return () => window.removeEventListener('message', onMessage);
-}
-```
-
-Call `installThemeBridge()` from `src/main.tsx`, before `createRoot(...).render(...)`. Rules:
-
-- Use `classList.toggle('dark', ...)` — never assign `className`, that wipes any other class on the element.
-- Scope the class at `<body>` (or `<html>`): Capra portals overlays such as drawers and toasts outside your component tree, so a class on an inner wrapper leaves them light.
-- Need the theme in React (an illustration, a chart palette, a canvas color)? Pass `onTheme` and keep it in state — do not read the class back out of the DOM.
-- Libraries other than Capra (antd, MUI, a charting lib) do not see `.dark`. Hand them the theme yourself — e.g. antd's `ConfigProvider` dark algorithm.
-
-### First paint
-
-`CRIBL_APP_LAYOUT` cannot arrive before your first paint, so markup that renders before your JS — a loading skeleton in `index.html`, a splash background — has to guess. Key it off `@media (prefers-color-scheme: dark)`, which the host points at the Cribl theme by setting `color-scheme` on your iframe. Never theme components off it: it is a fallback only, it does not reflect a toggle, and Safari (WebKit) ignores the embedder's color scheme, so it can be wrong for a frame. Also add `:root { color-scheme: light dark; }` so browser-painted surfaces (scrollbars, native form controls) follow the shell.
-
-### Make both themes work
-
-- Every color comes from a design token, via the `token()` function in CSS — a hardcoded `#fff` or `#1a2532` is wrong in one of the two themes.
-- Do not hand-write `.dark` rules to patch a token that looks off; pick the semantically correct token instead.
-- Before calling a UI change done, toggle dark mode in the Cribl account menu with your app open and check both themes.
-
-## Cribl Marketplace listing
-
-- Root `README.md` is the customer-facing Marketplace overview. Write it in Markdown; raw HTML is ignored.
-- Use `AGENTS.md` for developer guidance that should not appear in the Marketplace.
-- `tags.product` accepts `stream`, `edge`, `search`, `lake`, and `insights`. It defaults to an empty array.
-
-## UI/UX
-
-Use the Capra design system for all UI code unless the user explicitly opts out.
-
-Before writing any UI or page code, fetch <https://capra.cribl.io/llms.txt> and follow the absolute links it lists — first to the Page Templates index, then to the specific template page for what you're building. Do not skip this fetch: Page Templates define how pages should be structured, and generic React/frontend patterns are not a substitute for them. If more than one template could apply, ask the user which one to use.
-
-**Best Practices**
-
-- In CSS, always use design tokens when available. Always use the custom `token()` function to reference design tokens. Never use a CSS variable directly. Tokens are what make light and dark mode work — see **Theming**.
-- React components, both from `@capra/core` and `@capra/icons`, should rarely have CSS classes applied. Adding margins or spacing should happen outside the component with wrappers.
-- Don't write CSS selectors that depend on Capra component internals, classes, or HTML structure.
-<!-- @cribl/apps:managed:end -->
-
----
-
-# Datagen Studio — developer notes
-
-Everything above this line is the platform-managed block, rewritten in place by
-`npx apps upgrade`. Everything below is this project's own documentation and is
-never touched by that command. Customer-facing content belongs in `README.md`
-(the Marketplace listing); this file is for developer and architecture detail
-that should *not* appear in the Marketplace.
-
-## Which platform this is on
-
-This app is on the **Cribl Apps platform** (not the older Pack model), with the
-**Capra** design system. Concretely that means:
+Two things about the root scripts that are easy to break:
+
+- **`dev` ends in `--`** (`npm run dev --workspace=cribl-datagen-studio --`).
+  Without it npm swallows the separator, so a launch config passing
+  `-- --port 5473 --strictPort` has `--port` parsed as an *npm* config and
+  `5473` handed to vite as a positional. The server then silently starts on the
+  wrong port.
+- **`test` and `typecheck` run from the root only.** The engine's suites resolve
+  the corpus through `packages/engine/src/corpusDir.ts`, which is deliberately
+  cwd-independent, so they also work from inside a package — but the root
+  tsconfig is the only one that type-checks the test files, because `vitest` is
+  a root devDependency and not an app's.
+
+## Which platform these apps are on
+
+Every app here is on the **Cribl Apps platform** (not the older Pack model),
+with the **Capra** design system. Concretely that means:
 
 - Globals are `CRIBL_API_URL` and `CRIBL_BASE_PATH` only. **There is no
   `CRIBL_AUTH_TOKEN`** — the platform intercepts `fetch()` and injects auth
@@ -584,24 +69,36 @@ This app is on the **Cribl Apps platform** (not the older Pack model), with the
 - `config/proxies.yml` is **domain-keyed** (`host:port` top-level keys) with
   `headers.inject` JS-expression strings — not the Pack model's named proxies
   with a `baseUrl` field.
-- Packaging is `apps package`, not a hand-rolled tgz script.
+- Packaging is `apps package`, run from inside an app package.
 
-The generic `Cursor_Projects/AGENTS.md` at the workspace root describes the
-**older Pack model** and is wrong for this project. Prefer this file and the
-managed block above it.
+The full platform guide lives in each app's own `AGENTS.md`
+(`packages/*/AGENTS.md`), which `npx apps upgrade` keeps current. Read that
+before platform work; the summary above is only an orientation.
+
+### Why apps cannot share state at runtime
+
+An app's KV store is **app-scoped, and cross-app access is rejected** — any
+request targeting a different app id fails. So two apps in this workspace
+cannot share a roster, a scenario, or any other state through KV at runtime.
+
+That constraint is the reason the workspace is laid out this way: anything two
+apps must agree on is shared as **code** in `packages/engine`, where it is one
+file compiled into both bundles, rather than as data one app writes and the
+other reads. Before adding something to the engine, check it is genuinely
+shared reference data and not one app's mutable state.
 
 ## Two engines, held to each other
 
 Generation exists twice on purpose:
 
-| | `src/engine/` (TypeScript) | `tools/` (Python) |
+| | `packages/engine/src/` (TypeScript) | `tools/` (Python) |
 |---|---|---|
 | Runs in | the browser | offline CLI |
 | Used for | the app itself; interactive, one parser at a time | bulk work — produced the 304 pre-generated vendor files |
 | Entity pinning | yes (`entities.ts`) | **no** |
 | Full corpus | ~8s | ~78s |
 
-`src/engine/corpus.test.ts` runs all 6,022 definitions and asserts the
+`packages/engine/src/corpus.test.ts` runs all 6,022 definitions and asserts the
 aggregate, holding the port to the Python numbers:
 
 | Metric | Python | TypeScript |
@@ -619,7 +116,7 @@ the contract the test has to pin.
 
 One dialect difference is worth knowing: these are Python/Java-flavoured
 patterns, and JS rejects inline `(?i)` outright. It is hoisted to a whole-regex
-`i` flag (`src/engine/regexDialect.ts`), which is slightly broader than the
+`i` flag (`packages/engine/src/regexDialect.ts`), which is slightly broader than the
 original. The direction is safe — a looser match can satisfy more field regexes
 but can never fabricate structure.
 
@@ -641,8 +138,29 @@ empty catalogue, and `npm run package` refuses to build an app with no
 definitions in it. `npm run corpus` exports **both** `index.json` and
 `mitre.json`; packaging checks for both.
 
-Everything under `public/corpus/`, `dist/`, `build/`, `datagen/` and
-`vendor-data/` is generated or third-party and is gitignored.
+### The corpus exists in two places, and the distinction matters
+
+| Path | What it is |
+|---|---|
+| `/corpus/` | The **canonical** export. Written once by the Python exporter. What Node-side code reads — the test suites, and any bulk CLI. |
+| `packages/*/public/corpus/` | A **copy** per app, made by `scripts/sync-corpus.mjs`, for the browser to fetch over HTTP. |
+
+Exporting per-app would mean running the exporter once per app over the same
+~68 MB input for byte-identical output, so it runs once and the result is
+copied. `npm run corpus` does both steps; `npm run corpus:sync` re-copies an
+existing export without re-running Python.
+
+Node code must resolve the canonical path through
+`packages/engine/src/corpusDir.ts`, never by joining onto `process.cwd()`.
+Five test suites originally hardcoded `join(process.cwd(), 'public', 'corpus')`,
+and every one of them broke silently the moment the apps moved under
+`packages/`. `corpusDir()` is resolved from its own file location, so it is
+correct from any working directory, and `CORPUS_JSON_DIR` overrides it.
+
+Everything under `/corpus/`, `packages/*/public/corpus/`, `dist/`, `build/`,
+`datagen/` and `vendor-data/` is generated or third-party and is gitignored.
+Note that the two corpus ignore patterns contain a slash and so are anchored —
+a bare `public/corpus/` stopped matching once the apps moved.
 
 ## Naming normalization
 
@@ -699,7 +217,7 @@ actually extract from it.
    `Fields` array in a file resolves nearly all references locally. Safe to
    over-include, since unmatched field regexes are harmless.
 
-3. **Semantic substitution** (`tools/field_values.py`, `src/engine/fieldValues.ts`).
+3. **Semantic substitution** (`tools/field_values.py`, `packages/engine/src/fieldValues.ts`).
    Each `({name}inner)` group's name is looked up for an ordered list of
    candidate values; the first that `fullmatch`es `inner` wins and is spliced in
    as an escaped literal. This is why `({user}Root)` yields `Root` while
@@ -707,7 +225,7 @@ actually extract from it.
    either way. Nested groups are handled **outermost-first, right-to-left**;
    replacing an inner group first invalidates its parent's offsets.
 
-4. **Structural generation** (`tools/log_synth.py`, `src/engine/synth.ts`). The
+4. **Structural generation** (`tools/log_synth.py`, `packages/engine/src/synth.ts`). The
    remaining regex is walked as an AST — `sre_parse` in Python,
    `@eslint-community/regexpp` in TS — emitting one concrete character per node,
    so literal keys, delimiters and quantifiers come out verbatim. Optional
@@ -716,13 +234,13 @@ actually extract from it.
    closing quote does not.
 
 5. **Two assembly strategies, ranked** (`tools/reverse_log.py`,
-   `src/engine/generate.ts`). Both are built for every parser and the
+   `packages/engine/src/generate.ts`). Both are built for every parser and the
    better-verifying one wins:
 
    - *Flat concatenation.* Fragments bucketed by anchor key (so eight regexes
      probing one JSON key don't become eight duplicate members), joined per
      detected wire format. Best for CEF, key=value and syslog.
-   - *Tree assembly* (`tools/json_tree.py`, `src/engine/jsonTree.ts`). A key
+   - *Tree assembly* (`tools/json_tree.py`, `packages/engine/src/jsonTree.ts`). A key
      **path** is inferred per capture group and a real object tree is built, then
      serialized. Best for nested JSON. Separator style is not recoverable from
      the config, so all three styles are tried and the one satisfying the most
@@ -925,7 +443,7 @@ real outcome, and rounding it up would mean claiming a chain landed when half of
 it did not.
 
 New transports implement the `Transport` interface in
-`src/engine/transport.ts`; the shape most likely to need correcting is isolated
+`packages/engine/src/transport.ts`; the shape most likely to need correcting is isolated
 behind that one boundary.
 
 ### Stack planning
@@ -938,7 +456,7 @@ order filled stacks with obscure A-named vendors.
 
 ### Entity pinning
 
-`src/engine/entities.ts` maps roles (`actor`, `actorEmail`, `target`, `host`,
+`packages/engine/src/entities.ts` maps roles (`actor`, `actorEmail`, `target`, `host`,
 `srcIp`, `uri`, `process`, `file`, …) onto the many CIM-ish field names each can
 appear under, with a reverse index. A pinned value is a **preferred candidate**,
 still gated by `fullmatch` against the field's own regex — so pinning can never
@@ -951,7 +469,7 @@ varying `file` did nothing for web parsers, which capture `url`/`uri`.
 
 ### Agent swarm test case
 
-`AGENT_SWARM` in `src/scenarios.ts` is a deliberately different *shape* — the
+`AGENT_SWARM` in `packages/engine/src/scenarios.ts` is a deliberately different *shape* — the
 signal is cardinality, rate and breadth, not a sequence of distinctive events:
 116 events across 7 steps, 46 minutes, 13 egress addresses, 20 accounts, 12/12
 payloads on the wire, median gap under 20s.
@@ -1001,35 +519,63 @@ keys, run ids and filenames.
 
 ## Packaging notes
 
-- `npm run package` → `apps package` (which runs the build) then
-  `scripts/inject-notice.mjs`. The packer does **not** include `LICENSE` or
-  `NOTICE`, so that script re-opens the produced `.tgz` and adds both at its
-  root, preserving the `./`-prefixed entry convention the packer uses.
-  Apache-2.0 section 4(d) requires `NOTICE` travel with the distribution.
+**Package from inside an app package**, not the workspace root
+(`cd packages/datagen-studio && npm run package`). `apps package` runs
+`npm run build` in its own cwd, so the root has nothing to package.
+
+- An app's `package` script is **`apps package` alone**, with the notice
+  injection in a separate `postpackage` script that npm runs automatically.
+  They must not be chained with `&&`: `npm run package -- <flag>` appends to
+  the end of the whole script string, so chaining sent the documented
+  `--version` / `--minor` / `--major` flags to `inject-notice.mjs` instead of
+  to `apps package`. The first attempt at the 1.0.0 release produced 0.1.4
+  because of exactly this.
+- `scripts/inject-notice.mjs` is shared by every app. It takes the archive from
+  the invoking app's `build/` (via `process.cwd()`, which npm sets for
+  `postpackage`) and `LICENSE`/`NOTICE` from the **workspace root**, which holds
+  the single canonical copies. The packer does **not** include either file, so
+  the script re-opens the produced `.tgz` and adds them at its root, preserving
+  the `./`-prefixed entry convention the packer uses. Apache-2.0 section 4(d)
+  requires `NOTICE` travel with the distribution.
 - `apps package` **increments the version on every run** — patch by default.
-  Use `-- --minor`, `-- --major` or `-- --version X.Y.Z` to choose.
+  Use `-- --minor`, `-- --major` or `-- --version X.Y.Z` to choose. Pass
+  `--version` explicitly when packaging just to verify something builds,
+  otherwise a throwaway check bumps the shipped version.
 - `cribl.createAppScriptVersion` in `package.json` is the **migration cursor**
   for `apps upgrade`, and it is forward-only. Do not hand-set it to the current
   spec version: that makes every migration look already-applied and they
   silently no-op. This happened — the cursor was stamped at the ceiling during a
   hand-migration, which is why `config/policies.yml` was missing for a while.
   Let `apps upgrade` own that field.
-- This app is **frontend-only**: no `config/backend.yml`, no `backend/`, no
-  `tsconfig.backend.json`, no `config/schedules.yml`. `apps upgrade` will
+- `datagen-studio` is **frontend-only**: no `config/backend.yml`, no `backend/`,
+  no `tsconfig.backend.json`, no `config/schedules.yml`. `apps upgrade` will
   backfill all four (they are purely additive); remove them again unless a
-  backend is genuinely wanted. Keep the `apps build` step in `package.json` —
+  backend is genuinely wanted. Keep the `apps build` step in the build script —
   it is a no-op without a manifest.
-- `config/policies.yml` is **empty on purpose** and should stay that way unless a
-  Cribl product API call is actually added. Note that `apps upgrade`'s backfill
-  grants `/system/info` for the sample endpoint it also adds.
-- A `logo.png` at the project root (≤ 350×350, ≤ 2 MiB) would be picked up by
-  the packer. There isn't one, so the default App icon shows.
+- `datagen-studio`'s `config/policies.yml` is **empty on purpose** and should
+  stay that way unless a Cribl product API call is actually added. Note that
+  `apps upgrade`'s backfill grants `/system/info` for the sample endpoint it
+  also adds, so an unreviewed upgrade inflates the permissions an admin has to
+  approve at install time.
+- A `logo.png` at an **app package's** root (≤ 350×350, ≤ 2 MiB) is picked up by
+  the packer. Neither app has one, so the default App icon shows.
+- `apps upgrade` runs **inside an app package**. Running it at the workspace
+  root would find no `cribl` field and manage the wrong `AGENTS.md`.
 
-## Fork: UEBA baseline
+## Planned: the UEBA baseline app
 
-A planned fork generates a **normalized behavioural baseline** for a set of
-credentials, which the attack scenarios here are anomalous *relative to*. Notes
-for whoever picks that up:
+A second app generates a **normalized behavioural baseline** for a set of
+credentials, which the attack scenarios here are anomalous *relative to*. It
+lands as `packages/ueba-baseline`, a sibling app sharing `packages/engine`.
+
+Why a second app rather than Datagen Studio 2.0: a continuously-running
+baseline wants a backend endpoint plus a schedule, and adding those to
+Datagen Studio would change the install-time permission surface for everyone
+who already installed 1.0.0. Why one workspace rather than two repositories:
+the two must agree on the credential roster, and sharing it as engine code is
+the only way to do that — see **Why apps cannot share state at runtime** above.
+
+Notes for picking that up:
 
 - Both variation mechanisms here are **strictly deterministic by design** —
   `scenarioClocks()` spaces events exactly, `variedValue()` is
@@ -1039,15 +585,19 @@ for whoever picks that up:
   weekly curves, session-clustered inter-arrivals, long-tailed per-identity
   volume, a rare-but-legitimate tail, and a **seed** rather than accidental
   determinism).
-- The credential roster must be **shared** between baseline and attack, not
-  passed across a repo boundary — otherwise the attack uses identities the model
-  never saw and every detection is trivially "first time seen".
+- The credential roster is **shared engine code**, not data handed between
+  apps. If the attack draws identities the baseline never established, every
+  detection is trivially "first time seen" and demonstrates nothing about UEBA.
 - Baseline generation is an offline/bulk workload and does not belong in the
-  browser. The natural home is a Node CLI over the **existing TS engine** (which
-  already has the entity model), rather than porting entities into Python and
-  widening the parity contract.
+  browser. The home is a Node CLI over the **TS engine**, which already has the
+  entity model — not a port of entities into Python, which would widen the
+  parity contract `corpus.test.ts` has to pin.
 - The Apps platform supports **backend endpoints** (`config/backend.yml`) and
   **scheduled functions** (`config/schedules.yml`, cron calls to an endpoint) —
-  which is a genuinely different option for a continuously-running baseline than
-  pre-generated looping files. Both were pruned from this app as a frontend-only
-  release; the scaffold for them is in `node_modules/@cribl/apps/assets/`.
+  a genuinely different option for a continuously-running baseline than
+  pre-generated looping files. Both were pruned from `datagen-studio` as a
+  frontend-only release; the scaffold is in `node_modules/@cribl/apps/assets/`.
+- A baseline with no natural variance is worse than one with too much: the model
+  gets no false-positive tolerance to calibrate, every anomaly scores maximum,
+  and a reviewer cannot tell real signal from a model that alarms on
+  everything. The rare-but-legitimate tail is load-bearing, not decoration.

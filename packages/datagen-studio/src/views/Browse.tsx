@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, EmptyState, NumberField, Spinner, Text, TextField } from '@capra/core'
 import { loadIndex, loadParser } from '../corpus'
-import { buildSamples } from '../engine/generate'
-import type { CorpusIndex, CorpusIndexRow, Evaluation, ParserDef } from '../engine/types'
+import { buildSamples } from '@cribl-datagen/engine/generate'
+import type { CorpusIndex, CorpusIndexRow, Evaluation, ParserDef } from '@cribl-datagen/engine/types'
 import SampleResult from '../components/SampleResult'
 
 export default function Browse() {

@@ -7,9 +7,9 @@
  */
 import { useState } from 'react'
 import { Alert, Button, NumberField, Table, Text, TextArea, defineColumns } from '@capra/core'
-import { buildSamples } from '../engine/generate'
-import { parseDefinition, templateRefs } from '../engine/parseConfig'
-import type { Evaluation, ParserDef } from '../engine/types'
+import { buildSamples } from '@cribl-datagen/engine/generate'
+import { parseDefinition, templateRefs } from '@cribl-datagen/engine/parseConfig'
+import type { Evaluation, ParserDef } from '@cribl-datagen/engine/types'
 import SampleResult from '../components/SampleResult'
 
 const EXAMPLE = `{

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["vite/client", "node"]
+  },
+  // The engine is consumed as source, so it is type-checked here along with the
+  // app rather than through a declaration build. Its tests are excluded: they
+  // import `vitest`, which is a workspace-root devDependency and deliberately
+  // not one of this app's. `npm run typecheck` at the root covers those.
+  "include": ["src", "vite.config.ts", "../engine/src"],
+  "exclude": ["../engine/src/**/*.test.ts"]
+}

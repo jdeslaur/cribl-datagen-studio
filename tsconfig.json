@@ -1,4 +1,11 @@
 {
+  // Workspace-wide type check (`npm run typecheck`): every package's sources
+  // AND the engine's tests, which the per-app configs exclude because `vitest`
+  // is a root devDependency rather than an app one.
+  //
+  // Each app also has its own tsconfig.json, which is what its `build` script
+  // runs. This file does not replace those; it is the only place the test files
+  // get checked.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
@@ -14,7 +21,11 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "types": ["vite/client", "node"]
+    // `vite/client` is needed here even though Vite is an app devDependency,
+    // not a root one: this config checks the app sources too, and they read
+    // `import.meta.env`. npm hoists vite to the root node_modules, so it
+    // resolves.
+    "types": ["node", "vitest/globals", "vite/client"]
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["packages/*/src", "scripts"]
 }

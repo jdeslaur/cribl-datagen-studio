@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { corpusDir } from './corpusDir'
 import { describe, expect, it } from 'vitest'
 import {
   allCategories,
@@ -16,10 +17,10 @@ import {
   techniqueOptions,
 } from './compose'
 import type { MitreIndex, Scenario, ScenarioStep } from './scenario'
-import { SCENARIOS } from '../scenarios'
+import { SCENARIOS } from './scenarios'
 
 const mitre = JSON.parse(
-  readFileSync(join(process.cwd(), 'public', 'corpus', 'mitre.json'), 'utf8'),
+  readFileSync(join(corpusDir(), 'mitre.json'), 'utf8'),
 ) as MitreIndex
 
 const step = (technique: string, category: string, extra: Partial<ScenarioStep> = {}): ScenarioStep => ({

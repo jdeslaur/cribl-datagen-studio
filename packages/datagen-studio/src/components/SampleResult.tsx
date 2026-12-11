@@ -9,10 +9,10 @@
  */
 import { useMemo } from 'react'
 import { Alert, Button, Pill, Table, Text, defineColumns } from '@capra/core'
-import type { Evaluation, ParserDef } from '../engine/types'
-import { EXTENSION, PLACEHOLDER } from '../engine/generate'
-import { FILL_TOKEN } from '../engine/synth'
-import { isKnownField } from '../engine/fieldValues'
+import type { Evaluation, ParserDef } from '@cribl-datagen/engine/types'
+import { EXTENSION, PLACEHOLDER } from '@cribl-datagen/engine/generate'
+import { FILL_TOKEN } from '@cribl-datagen/engine/synth'
+import { isKnownField } from '@cribl-datagen/engine/fieldValues'
 
 const FILL_RX = /<FILLME>|\[FILLME\]|_FILLME_|-FILLME-|\.FILLME\.|FILLME/g
 
@@ -210,7 +210,13 @@ export default function SampleResult({ def, samples }: { def: ParserDef; samples
 
       <section className="block">
         <Text as="h3" variant="heading" FORCE__className="text-block">Fields this parser extracts ({fieldRows.length})</Text>
-        <Table columns={fieldColumns} visibleColumns={['field', 'value', 'source']} items={fieldRows} density="compact" />
+        <Table
+          aria-label="Fields the parser extracts from the generated event"
+          columns={fieldColumns}
+          visibleColumns={['field', 'value', 'source']}
+          items={fieldRows}
+          density="compact"
+        />
       </section>
 
       {(fill > 0 || ph > 0) && (

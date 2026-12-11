@@ -18,11 +18,18 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from '
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const root = resolve(import.meta.dirname, '..')
-const buildDir = join(root, 'build')
+// Shared by every app in the workspace, so the two roots are distinct:
+// the archive to repair belongs to whichever app invoked this (cwd, set by
+// npm when it runs that package's `postpackage`), while LICENSE and NOTICE are
+// single canonical files at the workspace root rather than copies per app.
+const repoRoot = resolve(import.meta.dirname, '..')
+const appDir = process.cwd()
+const buildDir = join(appDir, 'build')
 
 if (!existsSync(buildDir)) {
-  console.error('build/ missing — run `apps package` (npm run package) first.')
+  console.error(
+    `build/ missing under ${appDir} — run \`npm run package\` from an app package.`,
+  )
   process.exit(1)
 }
 
@@ -36,11 +43,11 @@ if (!tgz) {
   process.exit(1)
 }
 
-const legal = ['LICENSE', 'NOTICE'].filter((f) => existsSync(join(root, f)))
+const legal = ['LICENSE', 'NOTICE'].filter((f) => existsSync(join(repoRoot, f)))
 if (legal.length < 2) {
   console.warn(
     `warning: ${['LICENSE', 'NOTICE'].filter((f) => !legal.includes(f)).join(' and ')} ` +
-      'missing from the project root — the package will ship without required attribution.',
+      'missing from the workspace root — the package will ship without required attribution.',
   )
 }
 if (!legal.length) process.exit(0)
@@ -52,7 +59,7 @@ try {
   // archive the same way (tar -C stage . ...) rather than risk changing that
   // convention, which an installer may depend on.
   execFileSync('tar', ['-xzf', tgzPath, '-C', stage])
-  for (const f of legal) cpSync(join(root, f), join(stage, f))
+  for (const f of legal) cpSync(join(repoRoot, f), join(stage, f))
   execFileSync('tar', ['-czf', tgzPath, '-C', stage, '.'])
   console.log(`Added ${legal.join(', ')} to ${tgz}`)
 } finally {

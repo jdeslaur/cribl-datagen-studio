@@ -7,13 +7,14 @@
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { corpusDir } from './corpusDir'
 import { describe, expect, it } from 'vitest'
 import { orderedEvents, runScenario, type MitreIndex } from './scenario'
 import { defaultEntities, poolSize, variedValue } from './entities'
-import { AGENT_SWARM } from '../scenarios'
+import { AGENT_SWARM } from './scenarios'
 import type { ParserDef } from './types'
 
-const CORPUS = join(process.cwd(), 'public', 'corpus')
+const CORPUS = corpusDir()
 const mitre = JSON.parse(readFileSync(join(CORPUS, 'mitre.json'), 'utf8')) as MitreIndex
 const byName = new Map<string, ParserDef>()
 for (const f of readdirSync(join(CORPUS, 'v'))) {

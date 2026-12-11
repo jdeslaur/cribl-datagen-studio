@@ -14,10 +14,10 @@ import {
   stepFeasibility,
   techniqueCoverage,
   techniqueOptions,
-} from '../engine/compose'
-import { ROLE_FIELDS, type EntityRole } from '../engine/entities'
+} from '@cribl-datagen/engine/compose'
+import { ROLE_FIELDS, type EntityRole } from '@cribl-datagen/engine/entities'
 import { kvUrl } from '../cribl'
-import type { MitreIndex, Scenario, ScenarioStep } from '../engine/scenario'
+import type { MitreIndex, Scenario, ScenarioStep } from '@cribl-datagen/engine/scenario'
 
 const ROLES = Object.keys(ROLE_FIELDS) as EntityRole[]
 const KV_KEY = 'custom-scenarios'

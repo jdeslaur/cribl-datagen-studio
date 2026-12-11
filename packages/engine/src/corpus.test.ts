@@ -7,12 +7,22 @@
  *   100% coverage 55.6%        | JSON well-formed 85.0%
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildLine } from './generate'
 import type { ParserDef } from './types'
 
-const CORPUS = join(process.cwd(), 'public', 'corpus')
+/**
+ * The canonical exported corpus at the workspace root — NOT an app's
+ * `public/corpus`, which is a synced copy. Resolved from this file's own
+ * location rather than `process.cwd()`, so the suite gives the same answer
+ * whether vitest runs from the workspace root or from inside a package.
+ *
+ * `CORPUS_JSON_DIR` overrides it, for running the parity check against a
+ * corpus exported somewhere else.
+ */
+const CORPUS =
+  process.env.CORPUS_JSON_DIR ?? resolve(import.meta.dirname, '..', '..', '..', 'corpus')
 
 function loadAll(): ParserDef[] {
   const dir = join(CORPUS, 'v')
