@@ -1,0 +1,29 @@
+# Cribl product API access declaration.
+#
+# This app requests NO Cribl product API grants. The list below is empty on
+# purpose, and that is the complete and accurate picture of what it needs.
+#
+# Everything the app reads or writes falls outside this file:
+#
+#   * The parser-definition corpus (corpus/index.json, corpus/v/*.json,
+#     corpus/mitre.json) ships inside the app's own static bundle and loads
+#     over relative URLs. The platform's fetch proxy does not rewrite those,
+#     and they are not product API paths.
+#
+#   * Saved custom scenarios live in this app's own scoped key-value store
+#     (src/components/Composer.tsx -> kvUrl()). App-scoped paths
+#     (/a/<appId>/kvstore/*, /a/<appId>/proxy/*) are granted automatically via
+#     the AppUser role when an admin shares the app. The Developer Guide is
+#     explicit that they must NOT be redeclared here — adding them would be
+#     both redundant and misleading to the admin reviewing this file.
+#
+#   * Firing an attack scenario into a Splunk HEC endpoint is external egress,
+#     declared in config/proxies.yml instead. Nothing about it touches a Cribl
+#     product API path.
+#
+# The app runs in `policiesOnly` (Strict) mode, so any Cribl product API path
+# not listed here returns 403 — including for an admin whose own role would
+# otherwise permit it. If you add a feature that calls a product API, declare
+# its path here in the same change, not after a 403 shows up in testing.
+
+policies: []
