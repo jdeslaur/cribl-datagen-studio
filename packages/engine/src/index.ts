@@ -31,3 +31,10 @@ export * from './scenario'
 export * from './scenarios'
 export * from './compose'
 export * from './transport'
+
+// Behavioural baseline: the shared credential roster and the generator that
+// gives it a learnable history. Browser-safe — no node imports here, unlike
+// corpusDir.ts, which is deliberately absent from this barrel.
+export * from './random'
+export * from './roster'
+export * from './baseline'

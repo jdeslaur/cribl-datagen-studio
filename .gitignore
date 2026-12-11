@@ -37,3 +37,6 @@ backend-build
 
 # TypeScript incremental build state
 *.tsbuildinfo
+
+# Generated: offline baseline output (npm run baseline)
+baseline/
