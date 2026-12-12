@@ -2,7 +2,7 @@
   "name": "cribl-ueba-baseline",
   "displayName": "UEBA Baseline",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Cribl App — generate a learnable behavioural baseline for a set of credentials, so an attack simulation is anomalous relative to a real profile",
   "author": "Justin Des Lauriers <15069066+jdeslaur@users.noreply.github.com>",
   "license": "Apache-2.0",

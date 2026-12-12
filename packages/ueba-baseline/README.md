@@ -240,7 +240,7 @@ It derives from a third-party parser-definition corpus that is also Apache-2.0 l
 |---|---|
 | App Name | UEBA Baseline |
 | App ID | cribl-ueba-baseline |
-| Version | 0.1.0 |
+| Version | 1.0.0 |
 | Author | Justin Des Lauriers |
 | Support Model | community-built |
 | Support Label | Community Built |
